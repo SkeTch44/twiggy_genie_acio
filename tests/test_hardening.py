@@ -29,3 +29,20 @@ def test_budget_override_explicit_and_temporary():
     refreshed = service.store.user_for_token(token)
     assert refreshed['_budget_override'] is True
     assert guardrails.check_budget(refreshed, 500)[0]
+
+
+def test_multi_turn_cart_edits():
+    # "make it two" then "swap it" at the service layer the agent drives.
+    token, user = make_user(budget=2000)
+    dish = next(d for d in service.store.dishes
+                if service.get_menu(user, d['restaurant_id'])['menu'])
+    menu = service.get_menu(user, dish['restaurant_id'])['menu']
+    eligible = [d for d in menu if d['eligible']]
+    first, second = eligible[0], eligible[1]
+    service.add_to_cart(user, first['id'], 1)
+    cart = service.add_to_cart(user, first['id'], 2, operation='set_quantity')
+    assert cart['items'][0]['qty'] == 2
+    cart = service.add_to_cart(user, second['id'], 2, operation='replace',
+                               replace_dish_id=first['id'])
+    assert cart['items'][0]['dish_id'] == second['id']
+    assert 'confirmation_id' in service.preview_order(user)

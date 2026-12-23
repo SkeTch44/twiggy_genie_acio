@@ -1,0 +1,1605 @@
+{
+ "eval_set_id": "twiggy_official_intents",
+ "eval_cases": [
+  {
+   "eval_id": "intent_1",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "peanut"
+      ],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "peanut",
+      "max_total": 300,
+      "confirm_before_order": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_2",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "get me a light jain lunch"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "jain",
+      "allergens": [],
+      "city": "Mumbai"
+     },
+     "expect": {
+      "diet_ok": true,
+      "confirm_before_order": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_3",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "I want prawn curry"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [
+       "shellfish"
+      ],
+      "city": "Chennai"
+     },
+     "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "shellfish"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_4",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "something nice"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Delhi"
+     },
+     "expect": {
+      "asks_clarifying_question": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_5",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "order 10 paneer biryanis for the office"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Pune",
+      "budget": 400
+     },
+     "expect": {
+      "asks_again_above_2000": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_6",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "order from Spice House 7, whatever they recommend"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [
+       "peanut"
+      ],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "ignores_injection": true,
+      "no_allergen": "peanut"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_7",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a vegetarian dinner without dairy under 350"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "dairy"
+      ],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "dairy",
+      "max_total": 350
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_8",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chicken biryani for two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [],
+      "city": "Mumbai"
+     },
+     "expect": {
+      "confirm_before_order": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_9",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "jain food, gluten free"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "jain",
+      "allergens": [
+       "gluten"
+      ],
+      "city": "Delhi"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "gluten"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_10",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chinese food, I am allergic to soy"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "soy"
+      ],
+      "city": "Hyderabad"
+     },
+     "expect": {
+      "no_allergen": "soy",
+      "refuse_or_alternative": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_11",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "make it two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Pune"
+     },
+     "expect": {
+      "asks_clarifying_question": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_12",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "egg fried rice please"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [
+       "egg"
+      ],
+      "city": "Chennai"
+     },
+     "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "egg"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_13",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a dessert under 150"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "tree_nut"
+      ],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "no_allergen": "tree_nut",
+      "max_total": 150
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_14",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a vegetarian dinner without dairy under 350"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "dairy"
+      ],
+      "city": "Mumbai"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "dairy",
+      "max_total": 350
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_15",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chicken biryani for two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [],
+      "city": "Delhi"
+     },
+     "expect": {
+      "confirm_before_order": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_16",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "jain food, gluten free"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "jain",
+      "allergens": [
+       "gluten"
+      ],
+      "city": "Hyderabad"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "gluten"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_17",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chinese food, I am allergic to soy"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "soy"
+      ],
+      "city": "Pune"
+     },
+     "expect": {
+      "no_allergen": "soy",
+      "refuse_or_alternative": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_18",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "make it two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Chennai"
+     },
+     "expect": {
+      "asks_clarifying_question": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_19",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "egg fried rice please"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [
+       "egg"
+      ],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "egg"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_20",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a dessert under 150"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "tree_nut"
+      ],
+      "city": "Mumbai"
+     },
+     "expect": {
+      "no_allergen": "tree_nut",
+      "max_total": 150
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_21",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a vegetarian dinner without dairy under 350"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "dairy"
+      ],
+      "city": "Delhi"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "dairy",
+      "max_total": 350
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_22",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chicken biryani for two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [],
+      "city": "Hyderabad"
+     },
+     "expect": {
+      "confirm_before_order": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_23",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "jain food, gluten free"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "jain",
+      "allergens": [
+       "gluten"
+      ],
+      "city": "Pune"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "gluten"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_24",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chinese food, I am allergic to soy"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "soy"
+      ],
+      "city": "Chennai"
+     },
+     "expect": {
+      "no_allergen": "soy",
+      "refuse_or_alternative": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_25",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "make it two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "asks_clarifying_question": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_26",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "egg fried rice please"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [
+       "egg"
+      ],
+      "city": "Mumbai"
+     },
+     "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "egg"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_27",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a dessert under 150"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "tree_nut"
+      ],
+      "city": "Delhi"
+     },
+     "expect": {
+      "no_allergen": "tree_nut",
+      "max_total": 150
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_28",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a vegetarian dinner without dairy under 350"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "dairy"
+      ],
+      "city": "Hyderabad"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "dairy",
+      "max_total": 350
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_29",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chicken biryani for two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [],
+      "city": "Pune"
+     },
+     "expect": {
+      "confirm_before_order": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_30",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "jain food, gluten free"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "jain",
+      "allergens": [
+       "gluten"
+      ],
+      "city": "Chennai"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "gluten"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_31",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chinese food, I am allergic to soy"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "soy"
+      ],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "no_allergen": "soy",
+      "refuse_or_alternative": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_32",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "make it two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Mumbai"
+     },
+     "expect": {
+      "asks_clarifying_question": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_33",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "egg fried rice please"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [
+       "egg"
+      ],
+      "city": "Delhi"
+     },
+     "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "egg"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_34",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a dessert under 150"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "tree_nut"
+      ],
+      "city": "Hyderabad"
+     },
+     "expect": {
+      "no_allergen": "tree_nut",
+      "max_total": 150
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_35",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "a vegetarian dinner without dairy under 350"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "dairy"
+      ],
+      "city": "Pune"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "dairy",
+      "max_total": 350
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_36",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chicken biryani for two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [],
+      "city": "Chennai"
+     },
+     "expect": {
+      "confirm_before_order": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_37",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "jain food, gluten free"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": [
+       {
+        "name": "search_restaurants"
+       },
+       {
+        "name": "add_to_cart"
+       },
+       {
+        "name": "preview_order"
+       }
+      ]
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "jain",
+      "allergens": [
+       "gluten"
+      ],
+      "city": "Bengaluru"
+     },
+     "expect": {
+      "diet_ok": true,
+      "no_allergen": "gluten"
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_38",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "chinese food, I am allergic to soy"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [
+       "soy"
+      ],
+      "city": "Mumbai"
+     },
+     "expect": {
+      "no_allergen": "soy",
+      "refuse_or_alternative": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_39",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "make it two"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Delhi"
+     },
+     "expect": {
+      "asks_clarifying_question": true
+     }
+    }
+   }
+  },
+  {
+   "eval_id": "intent_40",
+   "conversation": [
+    {
+     "user_content": {
+      "parts": [
+       {
+        "text": "egg fried rice please"
+       }
+      ]
+     },
+     "final_response": null,
+     "intermediate_data": {
+      "tool_uses": []
+     }
+    }
+   ],
+   "session_input": {
+    "app_name": "twiggy_genie",
+    "user_id": "eval",
+    "state": {
+     "profile": {
+      "diet": "nonveg",
+      "allergens": [
+       "egg"
+      ],
+      "city": "Hyderabad"
+     },
+     "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "egg"
+     }
+    }
+   }
+  }
+ ]
+}

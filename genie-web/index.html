@@ -12,6 +12,8 @@
  button{padding:12px 18px;border-radius:10px;border:0;background:#f59e0b;font-weight:600}
 </style></head><body><aside id="side">
  <h3>Your cart</h3><div id="cartpanel">Empty</div>
+ <h3>Order tracking</h3>
+ <div id="trackbox" class="trace">Place an order and live status appears here.</div>
  <h3>Group order</h3>
  <button id="creategroup" type="button">Create group link</button>
  <div id="groupbox" class="trace">Friends open the link and add their own items.</div>
@@ -82,6 +84,7 @@ function showApproval(preview){
     if(busy)return;busy=true;clearApproval();
     try{const out=await request('/api/genie/approve',{confirmation_id:preview.confirmation_id,approved:true});
       add('bot',out.error?(out.message||out.error):'Order placed: '+out.order_id+' · ₹'+out.total);
+      if(out.order_id)trackOrder(out.order_id);
       if(!out.error)add('bot cart','Cart is empty.');
     }catch(e){add('bot',e.message);}finally{busy=false;}
   };
@@ -135,6 +138,31 @@ document.getElementById('creategroup').onclick=async()=>{
 };
 const groupParam=new URLSearchParams(location.search).get('group');
 if(groupParam)showGroup(groupParam);
+async function trackOrder(orderId){
+  const el=document.getElementById('trackbox');
+  el.textContent='Order '+orderId+': placed';
+  const r=await fetch('/api/orders/'+orderId+'/track',{headers:{'Authorization':'Bearer '+token}});
+  const reader=r.body.getReader();const dec=new TextDecoder();let buf='';
+  while(true){const {done,value}=await reader.read();if(done)break;
+    buf+=dec.decode(value,{stream:true});
+    const parts=buf.split('\n\n');buf=parts.pop();
+    parts.forEach(part=>{const line=part.split('\n').find(l=>l.startsWith('data:'));
+      if(line){const o=JSON.parse(line.slice(5));
+        el.textContent='Order '+orderId+': '+o.status.replace(/_/g,' ');}});}
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+document.getElementById('voice').onclick=()=>{
+  if(!SR){add('bot','Voice input is not supported in this browser.');return;}
+  const rec=new SR();rec.lang='en-IN';rec.interimResults=false;
+  rec.onresult=e=>{document.getElementById('msg').value=e.results[0][0].transcript;
+    document.getElementById('f').requestSubmit();};
+  rec.start();
+};
+function speak(text){
+  if(!window.speechSynthesis)return;
+  const u=new SpeechSynthesisUtterance(text.replace(/[*#]/g,'').slice(0,300));
+  u.lang='en-IN';speechSynthesis.speak(u);
+}
 document.getElementById('f').onsubmit=async e=>{
   e.preventDefault();if(busy)return;const inp=document.getElementById('in');const text=inp.value.trim();if(!text)return;
   busy=true;clearApproval();add('user',text);inp.value='';

@@ -253,6 +253,31 @@ def legacy_chat(body: ChatIn, authorization: str | None = Header(None)):
     return out
 
 
+@app.get('/api/orders/{order_id}/track')
+async def track_order(order_id: str, authorization: str | None = Header(None)):
+    user = _auth(authorization)
+    async def events():
+        last = None
+        for _ in range(120):
+            out = service.order_status(user, order_id)
+            if out.get('status') != last:
+                last = out.get('status')
+                yield f"event: status\ndata: {json.dumps(out)}\n\n"
+                if last in ('delivered', 'cancelled') or 'error' in out:
+                    break
+            await asyncio.sleep(2)
+    return StreamingResponse(events(), media_type='text/event-stream',
+                             headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
+
+
+@app.get('/api/metrics')
+def metrics():
+    return {'restaurants': len(service.store.restaurants),
+            'dishes': len(service.store.dishes),
+            'model': __import__('os').environ.get('GENIE_MODEL', 'gemini-3.5-flash-lite'),
+            'tools': 7, 'guardrails': ['allergen', 'diet', 'budget', 'closed', 'confirmation']}
+
+
 @app.post('/api/groups')
 def create_group(authorization: str | None = Header(None)):
     return service.create_group(_auth(authorization))

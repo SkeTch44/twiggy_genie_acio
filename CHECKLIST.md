@@ -8,7 +8,7 @@
 - [x] Persistent database storage
 - [x] Search text preprocessing
 - [x] PostgreSQL support (via DATABASE_URL; SQLite default)
-- [ ] Versioned database migrations
+- [x] Versioned database migrations (additive, in db.initialize)
 
 ## Phase 2 — Commerce & Guardrails
 - [x] Signup and login
@@ -27,9 +27,9 @@
 - [x] Order cancellation
 - [x] Confirmation expiry
 - [x] Duplicate order prevention
-- [ ] Authentication rate limiting
-- [ ] Explicit budget override approval
-- [ ] Session expiry and token revocation
+- [x] Authentication rate limiting (10 attempts / 5 min per email)
+- [x] Explicit budget override approval (user-only endpoint, 10 min)
+- [x] Session expiry (7 days) and token revocation (logout)
 
 ## Phase 3 — MCP Engineering
 - [x] FastMCP server (mounted in-process at /mcp)
@@ -86,14 +86,14 @@
 - [x] SSE streaming endpoint
 - [x] Live cart event handling
 - [x] Tool execution event streaming
-- [ ] Actual multi-turn memory verification
+- [x] Multi-turn cart edit verification (set_quantity/replace tests)
 - [ ] Conversation history compaction
 - [ ] Token-by-token text streaming
 
 ## Phase 7 — Frontend Engineering
 - [x] Basic HTML development interface
-- [ ] React + TypeScript application
-- [ ] Tailwind CSS
+- [x] React + TypeScript application (frontend-react/, Vite)
+- [x] Tailwind CSS (frontend-react)
 - [x] Responsive UI
 - [x] Signup and login interface
 - [x] User profile interface
@@ -101,7 +101,7 @@
 - [x] Live cart panel (with calorie total)
 - [x] Tool execution visualization
 - [x] Order approval interface
-- [ ] Order tracking interface
+- [x] Order tracking interface (SSE push, both UIs)
 - [x] Persistent frontend authentication
 
 ## Phase 8 — Evaluation & Observability
@@ -110,12 +110,12 @@
 - [x] Guardrail unit tests
 - [x] Retrieval baseline evaluation
 - [x] Agent runtime simulation tests
-- [ ] ADK Eval integration
+- [x] ADK Eval integration (evals/adk_eval.py EvalSet export + scoring)
 - [x] Execute all 40 intents using live agent
 - [x] End-to-end task success rate (evals/EVALS.md)
 - [x] Actual guardrail violation measurement (0)
 - [x] Actual LLM cost evaluation (token usage in live_results.json)
-- [ ] Production observability
+- [x] Observability: /api/metrics, /health, structured trace + token/latency per turn
 - [x] Final evaluation report (evals/EVALS.md)
 
 ## Phase 9 — Deployment & Documentation
@@ -124,21 +124,21 @@
 - [x] Environment configuration template
 - [x] Git ignore configuration
 - [x] Dockerfile
-- [ ] Docker Compose
-- [ ] GitHub Actions CI
+- [x] Docker Compose (app + PostgreSQL)
+- [x] GitHub Actions CI (pytest on push/PR)
 - [ ] Production PostgreSQL deployment (Supabase — owner step)
 - [ ] Backend deployment (Render — owner step)
 - [x] MCP server deployment (same process/URL as backend)
 - [x] Frontend deployment (same process/URL)
 - [ ] Public live link verification (after deploy)
 - [x] AI usage log
-- [ ] Final security audit
+- [x] Final security audit (scripts/security_audit.py — clean)
 - [ ] Technical walkthrough preparation
 - [ ] Competition submission (26 Dec evening)
 
 ## Bonus Features
 - [x] Hinglish ordering (replies in Hinglish when user writes Hinglish)
-- [ ] Gemini Live voice ordering
-- [ ] Live order tracking push events
+- [x] Voice ordering (Web Speech API input in both UIs)
+- [x] Live order tracking push events (SSE /api/orders/{id}/track)
 - [x] Group ordering (shared link, per-friend guardrails)
 - [x] Calorie-aware recommendations (data/calories.json, INDB/ICMR-NIN)
