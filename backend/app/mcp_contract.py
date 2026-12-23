@@ -1,0 +1,112 @@
+"""Typed MCP response contracts. Preserve the existing flat JSON wire format."""
+from typing import Literal
+from typing_extensions import TypedDict, NotRequired
+from pydantic import TypeAdapter, ConfigDict
+
+
+class Error(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    error: str
+    message: NotRequired[str]
+
+
+class Restaurant(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    lat: float
+    lng: float
+    rating: float
+    open_hours: str
+    is_open: bool
+    price_band: int
+    eta_min: int
+
+
+class Dish(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    id: str
+    restaurant_id: str
+    name: str
+    price: int
+    veg_type: Literal['veg', 'egg', 'nonveg']
+    is_veg: bool
+    contains_egg: bool
+    jain_friendly: bool
+    spice_level: str
+    spice_level_num: int
+    allergens: list[str]
+    prep_minutes: int
+    rating: float
+    eta_min: int
+    eligible: bool
+    ineligible_reason: str
+
+
+class SearchRestaurant(Restaurant):
+    distance_km: float
+    min_price: int
+    eligible_dish_count: int
+    recommended_dishes: NotRequired[list[Dish]]
+
+
+class Search(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    restaurants: list[SearchRestaurant]
+
+
+class Menu(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    restaurant: Restaurant
+    menu: list[Dish]
+
+
+class CartLine(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    dish_id: str
+    name: str
+    qty: int
+    unit_price: int
+    line_total: int
+
+
+class Cart(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    restaurant_id: str | None
+    items: list[CartLine]
+    total: int
+
+
+class Preview(Cart):
+    confirmation_id: str
+    within_budget: bool
+    budget_message: str
+
+
+class Order(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    order_id: str
+    status: Literal['placed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']
+    total: int
+
+
+class OrderStatus(Order):
+    items: list[CartLine]
+
+
+OUTPUTS = {name: TypeAdapter(success | Error) for name, success in {
+    'search_restaurants': Search, 'get_menu': Menu, 'add_to_cart': Cart,
+    'view_cart': Cart, 'preview_order': Preview, 'place_order': Order,
+    'order_status': OrderStatus,
+}.items()}
+
+
+def output_schema(name):
+    # MCP outputSchema must describe an object; both branches are flat objects.
+    return {'type': 'object', **OUTPUTS[name].json_schema()}
+
+
+def validate_output(name, data):
+    return OUTPUTS[name].validate_python(data, strict=True)

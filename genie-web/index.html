@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#0f1115;color:#eee;display:flex;min-height:100vh}aside{width:260px;padding:16px;border-right:1px solid #262b36;display:flex;flex-direction:column;gap:8px}aside input,aside select{width:100%;box-sizing:border-box;padding:9px;border-radius:8px;border:1px solid #333;background:#171b23;color:#eee}@media(max-width:760px){body{flex-direction:column}aside{width:auto;border-right:0;border-bottom:1px solid #262b36}}
+ main{flex:1;display:flex;flex-direction:column;max-width:720px;margin:auto;padding:16px}
+ #log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
+ .msg{padding:10px 14px;border-radius:14px;max-width:85%}
+ .user{align-self:flex-end;background:#2563eb}.bot{align-self:flex-start;background:#1f2430}
+ .trace{font-size:12px;color:#9fb3c8}.cart{font-size:13px;color:#ffd479}
+ form{display:flex;gap:8px}input{flex:1;padding:12px;border-radius:10px;border:1px solid #333;background:#171b23;color:#eee}
+ button{padding:12px 18px;border-radius:10px;border:0;background:#f59e0b;font-weight:600}
+</style></head><body><aside id="side">
+ <h3>Your cart</h3><div id="cartpanel">Empty</div>
+ <h3>Account</h3>
+ <div id="authbox">
+  <input id="email" placeholder="email" autocomplete="email">
+  <input id="password" type="password" placeholder="password" autocomplete="current-password">
+  <select id="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select>
+  <select id="city"><option>Delhi</option><option>Mumbai</option><option>Bengaluru</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+  <input id="budget" type="number" value="500" min="0">
+  <input id="allergens" placeholder="allergens, comma separated">
+  <button id="signup" type="button">Sign up</button>
+  <button id="login" type="button">Log in</button>
+  <div id="authmsg" class="trace">Guest mode until you sign up / log in.</div>
+ </div>
+</aside><main>
+<h2>🧞 Twiggy Genie</h2>
+<div id="log"><div class="msg bot">Hi! Tell me a dish — try “2 paneer butter masala”, then “checkout”, then use the approval button.</div></div>
+<form id="f"><input id="in" placeholder="Order in plain language…" autocomplete="off"><button>Send</button></form>
+</main><script>
+let token=null;
+let busy=false;
+let approvalButton=null;
+async function ensureToken(){
+  if(token) return;
+  const r=await fetch('/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({diet:'veg',allergens:['peanut'],city:'Delhi',budget:500})});
+  token=(await r.json()).token;
+}
+const log=document.getElementById('log');
+function add(cls,text){const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
+async function request(path, body){
+  await ensureToken();
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});
+  const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:'Request failed');return out;
+}
+async function streamChat(message){
+  await ensureToken();
+  const r=await fetch('/api/genie/chat/stream',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({message})});
+  if(!r.ok || !r.body)throw new Error('Chat unavailable');
+  const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='',finished=false;
+  try{
+    while(true){
+      const {value,done}=await reader.read();if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      let end;
+      while((end=buffer.indexOf('\n\n'))!==-1){
+        const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);
+        const type=frame.split('\n').find(l=>l.startsWith('event: '))?.slice(7);
+        const raw=frame.split('\n').find(l=>l.startsWith('data: '))?.slice(6);
+        if(!type||!raw)continue;
+        const data=JSON.parse(raw);
+        if(type==='tool')add('bot trace',data.tool+' · '+data.stage+(data.stage==='result'?(data.ok?' ✓':' — '+(data.error||'failed')):''));
+        if(type==='cart'){renderCart(data);add('bot cart','cart total ₹'+data.total+' · '+(data.items.map(i=>i.qty+'× '+i.name).join(', ')||'empty'))}
+        if(type==='error')throw new Error(data.message);
+        if(type==='final'){finished=true;return data;}
+      }
+    }
+    if(!finished)throw new Error('Connection ended. Check your cart before retrying.');
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+function clearApproval(){if(approvalButton){approvalButton.remove();approvalButton=null;}}
+function showApproval(preview){
+  if(!preview)return;
+  add('bot cart','Review: '+preview.items.map(i=>i.qty+'× '+i.name+' (₹'+i.line_total+')').join(', ')+' · Total ₹'+preview.total);
+  const b=document.createElement('button');b.type='button';b.textContent='Approve order · ₹'+preview.total;approvalButton=b;log.appendChild(b);
+  b.onclick=async()=>{
+    if(busy)return;busy=true;clearApproval();
+    try{const out=await request('/api/genie/approve',{confirmation_id:preview.confirmation_id,approved:true});
+      add('bot',out.error?(out.message||out.error):'Order placed: '+out.order_id+' · ₹'+out.total);
+      if(!out.error)add('bot cart','Cart is empty.');
+    }catch(e){add('bot',e.message);}finally{busy=false;}
+  };
+}
+function renderCart(cart){
+  const el=document.getElementById('cartpanel');
+  if(!cart||!cart.items.length){el.textContent='Empty';return;}
+  el.innerHTML='';
+  cart.items.forEach(i=>{const d=document.createElement('div');d.textContent=i.qty+'× '+i.name+' — ₹'+i.line_total;el.appendChild(d);});
+  const t=document.createElement('div');t.innerHTML='<b>Total ₹'+cart.total+'</b>';el.appendChild(t);
+}
+async function authCall(path,body){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:'Auth failed');
+  token=out.token;localStorage.setItem('twiggy_token',token);
+  document.getElementById('authmsg').textContent='Signed in. Your profile guardrails are active.';
+  add('bot','Signed in — diet, allergens and budget from your profile now apply.');
+}
+document.getElementById('signup').onclick=async()=>{try{
+  await authCall('/api/auth/signup',{email:email.value,password:password.value,profile:{
+    diet:diet.value,city:city.value,budget:Number(budget.value||500),
+    allergens:allergens.value.split(',').map(x=>x.trim()).filter(Boolean)}});
+}catch(e){authmsg.textContent=e.message;}};
+document.getElementById('login').onclick=async()=>{try{
+  await authCall('/api/auth/login',{email:email.value,password:password.value});
+}catch(e){authmsg.textContent=e.message;}};
+if(token)document.getElementById('authmsg').textContent='Signed in (saved session).';
+document.getElementById('f').onsubmit=async e=>{
+  e.preventDefault();if(busy)return;const inp=document.getElementById('in');const text=inp.value.trim();if(!text)return;
+  busy=true;clearApproval();add('user',text);inp.value='';
+  try{const out=await streamChat(text);add('bot',out.reply);
+    if(out.cart){renderCart(out.cart);add('bot cart','cart total ₹'+out.cart.total+' · '+(out.cart.items.map(i=>i.qty+'× '+i.name).join(', ')||'empty'))}
+    showApproval(out.preview);
+  }catch(e){add('bot',e.message);}finally{busy=false;}
+};
+</script></body></html>

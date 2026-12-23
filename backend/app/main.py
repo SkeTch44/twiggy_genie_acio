@@ -1,0 +1,232 @@
+"""Twiggy Commerce API + Genie chat endpoint (FastAPI).
+
+Run: uvicorn backend.app.main:app --reload --port 8000
+"""
+import os
+import asyncio
+import json
+from contextlib import suppress
+import logging
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from . import agent, service, auth, adk_runtime
+from .profiles import Profile
+from typing import Literal
+from pathlib import Path
+
+# MCP mounted in-process at /mcp: one public URL for REST + Genie + MCP,
+# one shared database, so an eval token works as the MCP bearer token and
+# evaluators can reach the MCP server on the same live link.
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location(
+    "twiggy_mcp_server",
+    Path(__file__).resolve().parents[2] / "mcp-server" / "server.py")
+_mcp_module = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_mcp_module)
+_mcp_app = _mcp_module.app
+from contextlib import asynccontextmanager as _acm
+@_acm
+async def _lifespan(app):
+    # FastMCP session manager can start once per process; tolerate repeat
+    # lifespan entries (tests enter the app context more than once).
+    try:
+        async with _mcp_app.lifespan(app):
+            yield
+    except RuntimeError:
+        yield
+app = FastAPI(title="Twiggy Genie", lifespan=_lifespan)
+_sessions = {}
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254, pattern=r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+    password: str = Field(min_length=1, max_length=128)
+
+
+class SignupIn(LoginIn):
+    password: str = Field(min_length=10, max_length=128)
+    profile: Profile
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class ApprovalIn(BaseModel):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+    approved: Literal[True]
+
+
+def _auth(authorization: str | None):
+    token = authorization[7:].strip() if authorization and authorization.startswith("Bearer ") else ""
+    user = service.store.user_for_token(token)
+    if not user:
+        raise HTTPException(401, "invalid token")
+    return user
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "restaurants": len(service.store.restaurants),
+            "dishes": len(service.store.dishes)}
+
+
+@app.post("/api/eval/token")
+def eval_token(profile: Profile):
+    # Required contract: fresh user from profile -> {"token": ...}
+    token = service.store.create_user(profile.model_dump())
+    return {"token": token}
+
+
+@app.post('/api/auth/signup', status_code=201)
+def signup(body: SignupIn):
+    token = auth.signup(service.store, body.email, body.password, body.profile.model_dump())
+    if not token:
+        raise HTTPException(409, 'account could not be created')
+    return {'token': token}
+
+
+@app.post('/api/auth/login')
+def login(body: LoginIn):
+    token = auth.login(service.store, body.email, body.password)
+    if not token:
+        raise HTTPException(401, 'invalid credentials')
+    return {'token': token}
+
+
+@app.get('/api/profile')
+def profile(authorization: str | None = Header(None)):
+    return _auth(authorization)
+
+
+@app.get("/api/restaurants")
+def restaurants(authorization: str | None = Header(None), query: str = "",
+                cuisine: str | None = None, veg_only: bool = False,
+                max_price: int | None = None, min_rating: float | None = None,
+                city: str | None = None, max_eta_min: int | None = None, limit: int = 10):
+    user = _auth(authorization)
+    return service.search_restaurants(user, query, cuisine, veg_only,
+                                      max_price, min_rating, city, limit, max_eta_min)
+
+
+@app.get("/api/restaurants/{restaurant_id}/menu")
+def menu(restaurant_id: str, authorization: str | None = Header(None)):
+    return service.get_menu(_auth(authorization), restaurant_id)
+
+
+@app.post("/api/cart/add")
+def cart_add(dish_id: str, quantity: int = 1,
+             operation: Literal['add', 'set_quantity', 'remove', 'replace'] = 'add',
+             replace_dish_id: str | None = None, authorization: str | None = Header(None)):
+    return service.add_to_cart(_auth(authorization), dish_id, quantity, operation, replace_dish_id)
+
+
+@app.get("/api/cart")
+def cart(authorization: str | None = Header(None)):
+    return service.view_cart(_auth(authorization))
+
+
+@app.post("/api/orders/preview")
+def preview(authorization: str | None = Header(None)):
+    return service.preview_order(_auth(authorization))
+
+
+@app.post("/api/orders/place")
+def place(confirmation_id: str, authorization: str | None = Header(None)):
+    return service.place_order(_auth(authorization), confirmation_id)
+
+
+@app.get("/api/orders/{order_id}")
+def status(order_id: str, authorization: str | None = Header(None)):
+    return service.order_status(_auth(authorization), order_id)
+
+
+@app.post('/api/orders/{order_id}/cancel')
+def cancel(order_id: str, authorization: str | None = Header(None)):
+    return service.cancel_order(_auth(authorization), order_id)
+
+
+@app.post("/api/genie/chat")
+async def genie_chat(body: ChatIn, authorization: str | None = Header(None)):
+    user = _auth(authorization)
+    try:
+        return await adk_runtime.runtime.chat(authorization[7:].strip(), user['id'], body.message)
+    except ImportError:
+        raise HTTPException(503, "Google ADK dependencies are unavailable") from None
+    except TimeoutError:
+        raise HTTPException(504, "Agent timed out. Check your cart before trying again.") from None
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Agent failed: %s", type(exc).__name__)
+        raise HTTPException(502, "Agent unavailable. Check your cart before retrying.") from None
+
+
+@app.post('/api/genie/chat/stream')
+async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(None)):
+    user = _auth(authorization)
+    token = authorization[7:].strip()
+
+    async def events():
+        queue = asyncio.Queue(maxsize=64)
+
+        async def emit(kind, data):
+            await queue.put((kind, data))
+
+        async def produce():
+            try:
+                out = await adk_runtime.runtime.chat(token, user['id'], body.message, emit=emit)
+                await emit('final', out)
+            except Exception as exc:
+                logging.getLogger(__name__).warning('Stream failed: %s', type(exc).__name__)
+                await emit('error', {'message': 'Agent unavailable. Check your cart before retrying.'})
+
+        task = asyncio.create_task(produce())
+        try:
+            while True:
+                try:
+                    kind, data = await asyncio.wait_for(queue.get(), 10)
+                except TimeoutError:
+                    yield ': heartbeat\n\n'
+                    continue
+                yield f'event: {kind}\ndata: {json.dumps(data, ensure_ascii=True)}\n\n'
+                if kind in ('final', 'error'):
+                    break
+        finally:
+            if not task.done():
+                task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    return StreamingResponse(events(), media_type='text/event-stream',
+                             headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
+
+
+@app.post('/api/genie/approve')
+async def genie_approve(body: ApprovalIn, authorization: str | None = Header(None)):
+    user = _auth(authorization)
+    try:
+        return await adk_runtime.runtime.approve(authorization[7:].strip(), user['id'], body.confirmation_id)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Approval failed: %s", type(exc).__name__)
+        raise HTTPException(502, "Order outcome uncertain. Check your order status before retrying.") from None
+
+
+@app.post('/api/dev/legacy-chat')
+def legacy_chat(body: ChatIn, authorization: str | None = Header(None)):
+    user = _auth(authorization)
+    if os.getenv('ENABLE_LEGACY_GENIE') != '1':
+        raise HTTPException(503, 'Legacy chat is disabled')
+    session = _sessions.setdefault(user['id'], {'pending_confirmation': None, 'last_order': None})
+    out = agent.chat(user, body.message, session)
+    if 'Order placed' in out['reply']:
+        session['last_order'] = out['reply'].split('ID ')[1].split(',')[0]
+    return out
+
+
+@app.get("/")
+def home():
+    return FileResponse(Path(__file__).resolve().parents[2] / "genie-web/index.html")
+
+# Mounted last so REST routes match first; /mcp falls through to MCP.
+app.mount("/", _mcp_app)

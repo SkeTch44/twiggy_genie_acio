@@ -1,0 +1,91 @@
+"""Initial relational schema and database initialization (Phase 1)."""
+import os
+from pathlib import Path
+
+from sqlalchemy import (Boolean, CheckConstraint, Column, Float, ForeignKey,
+                        Integer, JSON, MetaData, String, Table, Text,
+                        create_engine, event, select, inspect)
+
+metadata = MetaData()
+restaurants = Table('restaurants', metadata,
+    Column('id', String, primary_key=True), Column('name', String, nullable=False),
+    Column('city', String, nullable=False, index=True), Column('cuisine', String, nullable=False),
+    Column('description', Text, nullable=False), Column('lat', Float, nullable=False),
+    Column('lng', Float, nullable=False), Column('rating', Float, nullable=False),
+    Column('open_hours', String, nullable=False), Column('is_open', Boolean, nullable=False),
+    Column('price_band', Integer, nullable=False), Column('prep_time_min', Integer, nullable=False),
+    Column('distance_km', Float, nullable=False))
+dishes = Table('dishes', metadata,
+    Column('id', String, primary_key=True),
+    Column('restaurant_id', ForeignKey('restaurants.id'), nullable=False, index=True),
+    Column('name', String, nullable=False), Column('description', Text, nullable=False),
+    Column('price', Integer, nullable=False), Column('veg_type', String, nullable=False),
+    Column('is_veg', Boolean, nullable=False), Column('contains_egg', Boolean, nullable=False),
+    Column('jain_friendly', Boolean, nullable=False), Column('spice_level', String, nullable=False),
+    Column('spice_level_num', Integer, nullable=False), Column('allergens', JSON, nullable=False),
+    Column('prep_minutes', Integer, nullable=False), Column('rating', Float, nullable=False),
+    Column('search_text', Text, nullable=False),
+    CheckConstraint('price > 0'), CheckConstraint('spice_level_num BETWEEN 0 AND 5'),
+    CheckConstraint("veg_type IN ('veg', 'egg', 'nonveg')"))
+users = Table('users', metadata,
+    Column('id', String, primary_key=True), Column('token_hash', String(64), nullable=False, unique=True),
+    Column('profile', JSON, nullable=False))
+accounts = Table('accounts', metadata,
+    Column('email', String(254), primary_key=True),
+    Column('user_id', ForeignKey('users.id'), nullable=False, unique=True),
+    Column('password_hash', Text, nullable=False))
+carts = Table('carts', metadata,
+    Column('user_id', ForeignKey('users.id'), primary_key=True),
+    Column('restaurant_id', ForeignKey('restaurants.id'), nullable=True),
+    Column('items', JSON, nullable=False), Column('version', Integer, nullable=False))
+confirmations = Table('confirmations', metadata,
+    Column('id', String, primary_key=True), Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
+    Column('cart_version', Integer, nullable=False), Column('total', Integer, nullable=False),
+    Column('expires_at', Float, nullable=False),
+    Column('snapshot_hash', String(64), nullable=True))
+orders = Table('orders', metadata,
+    Column('id', String, primary_key=True), Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
+    Column('items', JSON, nullable=False), Column('total', Integer, nullable=False),
+    Column('status', String, nullable=False), Column('placed_at', Float, nullable=False),
+    CheckConstraint('total >= 0'))
+
+# Genie-only persistent approval and last successful MCP receipt.
+genie_approvals = Table('genie_approvals', metadata,
+    Column('user_id', ForeignKey('users.id'), primary_key=True),
+    Column('confirmation_id', String, nullable=False),
+    Column('preview', JSON, nullable=False), Column('expires_at', Float, nullable=False))
+genie_memory = Table('genie_memory', metadata,
+    Column('user_id', ForeignKey('users.id'), primary_key=True),
+    Column('receipt', JSON, nullable=False))
+
+
+def make_engine(url=None):
+    url = url or os.environ.get('DATABASE_URL') or 'sqlite:///' + str(Path(__file__).resolve().parents[2] / 'twiggy.db')
+    if url.startswith(('postgres://', 'postgresql://')):
+        url = 'postgresql+psycopg://' + url.split('://', 1)[1]
+    engine = create_engine(url, pool_pre_ping=True)
+    if engine.dialect.name == 'sqlite':
+        @event.listens_for(engine, 'connect')
+        def sqlite_setup(connection, _):
+            connection.execute('PRAGMA foreign_keys=ON')
+            connection.execute('PRAGMA busy_timeout=10000')
+    return engine
+
+
+def initialize(engine, restaurant_rows, dish_rows):
+    # Initial schema only; use explicit versioned migrations for later changes.
+    with engine.begin() as conn:
+        if engine.dialect.name == 'postgresql':
+            conn.exec_driver_sql('SELECT pg_advisory_xact_lock(726419)')
+        elif engine.dialect.name == 'sqlite':
+            conn.exec_driver_sql('BEGIN IMMEDIATE')
+        metadata.create_all(conn)
+        # Phase 2 additive migration for Phase 1 databases. Old preview IDs
+        # lack a snapshot and are deliberately rejected on placement.
+        if 'snapshot_hash' not in {c['name'] for c in inspect(conn).get_columns('confirmations')}:
+            conn.exec_driver_sql('ALTER TABLE confirmations ADD COLUMN snapshot_hash VARCHAR(64)')
+        for table, rows in ((restaurants, restaurant_rows), (dishes, dish_rows)):
+            existing = set(conn.execute(select(table.c.id)).scalars())
+            missing = [row for row in rows if row['id'] not in existing]
+            if missing:
+                conn.execute(table.insert(), missing)

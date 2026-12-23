@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GOOGLE_GENAI_USE_VERTEXAI
+        value: "FALSE"
+      - key: GENIE_MODEL
+        value: gemini-flash-latest
+      - key: MCP_URL
+        sync: false
+      - key: RAG_MODE
+        value: keyword

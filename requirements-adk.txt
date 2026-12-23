@@ -1,0 +1,7 @@
+# Install together with the existing backend. Resolve and lock versions after
+# running the MCP and ADK integration tests in a network-enabled environment.
+-r requirements.txt
+google-adk[mcp,db]>=1.22,<3
+
+aiosqlite>=0.20,<1
+asyncpg>=0.29,<1

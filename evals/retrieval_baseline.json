@@ -1,0 +1,80 @@
+{
+  "mode": "keyword (SQLite)",
+  "case_count": 10,
+  "restaurant_hit_at_5": 1,
+  "mean_reciprocal_restaurant_rank_at_5": 1.0,
+  "recommendation_guardrail_violations": 0,
+  "median_latency_ms": 12.52,
+  "cases": [
+    {
+      "city": "Chennai",
+      "query": "crispy dosa",
+      "expected_name_contains": "dosa",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 14.51
+    },
+    {
+      "city": "Mumbai",
+      "query": "paneer",
+      "expected_name_contains": "paneer",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 8.65
+    },
+    {
+      "city": "Bengaluru",
+      "query": "idli breakfast",
+      "expected_name_contains": "idli",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 16.82
+    },
+    {
+      "city": "Chennai",
+      "query": "idli sambar",
+      "expected_name_contains": "idli",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 11.38
+    },
+    {
+      "city": "Hyderabad",
+      "query": "vegetarian biryani",
+      "expected_name_contains": "biryani",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 12.78
+    },
+    {
+      "city": "Pune",
+      "query": "chilli paneer",
+      "expected_name_contains": "chilli paneer",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 12.26
+    },
+    {
+      "city": "Delhi",
+      "query": "dal",
+      "expected_name_contains": "dal",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 14.03
+    },
+    {
+      "city": "Bengaluru",
+      "query": "vada",
+      "expected_name_contains": "vada",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 13.83
+    },
+    {
+      "city": "Mumbai",
+      "query": "veg manchurian",
+      "expected_name_contains": "manchurian",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 10.82
+    },
+    {
+      "city": "Pune",
+      "query": "masala dosa",
+      "expected_name_contains": "masala dosa",
+      "first_matching_restaurant_rank": 1,
+      "latency_ms": 7.23
+    }
+  ]
+}
