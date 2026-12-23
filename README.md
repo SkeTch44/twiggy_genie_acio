@@ -1,8 +1,18 @@
-# Twiggy Genie — Phase 3: authenticated MCP
+# Twiggy Genie
 
 AccioJob India AI Open · Round 2 · AI Engineer (Build)
 
-This is an incremental update of the supplied starter, not a submission-ready application. The original datasets and their IDs remain unchanged. The competition brief is included for reference.
+A food-ordering agent with guardrails in code: commerce backend + MCP server
+(7 tools) + Genie chat on the same tools, one process, one URL
+(`/` Genie, `/api`, `/mcp`, `/health`). Allergen/diet/budget/closed checks and
+the confirmation-id flow are enforced in code, never in the prompt.
+
+- [CHALLENGES.md](CHALLENGES.md) — errors, bottlenecks and how we solved them
+- [evals/EVALS.md](evals/EVALS.md) — 40-intent live eval results (0 guardrail violations)
+- [ARCHITECTURE.md](ARCHITECTURE.md) · [DEPLOY.md](DEPLOY.md) · [AI_USAGE_LOG.md](AI_USAGE_LOG.md)
+
+Bonuses: group orders via shared link, calorie-aware dishes
+(`data/calories.json`, INDB/ICMR-NIN based estimates), Hinglish replies.
 
 ## Run locally
 
