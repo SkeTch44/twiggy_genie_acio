@@ -34,6 +34,8 @@ def check_dish_for_user(profile, restaurant, dish):
 
 
 def check_budget(profile, cart_total):
+    if profile.get('_budget_override'):
+        return True, ''
     budget = profile.get('budget')
     if budget is not None and cart_total > budget:
         return False, f'Cart total ₹{cart_total} exceeds your budget of ₹{budget}. Ask the user before proceeding.'

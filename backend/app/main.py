@@ -80,8 +80,23 @@ def eval_token(profile: Profile):
     return {"token": token}
 
 
+import time as _time
+from collections import defaultdict, deque
+_auth_hits = defaultdict(deque)
+
+def _rate_limit(key, limit=10, window=300):
+    now = _time.time()
+    hits = _auth_hits[key]
+    while hits and hits[0] < now - window:
+        hits.popleft()
+    if len(hits) >= limit:
+        raise HTTPException(429, 'too many attempts, try again later')
+    hits.append(now)
+
+
 @app.post('/api/auth/signup', status_code=201)
 def signup(body: SignupIn):
+    _rate_limit('signup:' + body.email.strip().lower())
     token = auth.signup(service.store, body.email, body.password, body.profile.model_dump())
     if not token:
         raise HTTPException(409, 'account could not be created')
@@ -90,10 +105,24 @@ def signup(body: SignupIn):
 
 @app.post('/api/auth/login')
 def login(body: LoginIn):
+    _rate_limit('login:' + body.email.strip().lower())
     token = auth.login(service.store, body.email, body.password)
     if not token:
         raise HTTPException(401, 'invalid credentials')
     return {'token': token}
+
+
+@app.post('/api/auth/logout')
+def logout(authorization: str | None = Header(None)):
+    service.store.revoke_token(_auth(authorization))
+    return {'ok': True}
+
+
+@app.post('/api/profile/budget-override')
+def budget_override(authorization: str | None = Header(None)):
+    # Explicit user approval to exceed budget for 10 minutes. The agent
+    # cannot call this; it is a direct authenticated user action.
+    return service.store.set_budget_override(_auth(authorization))
 
 
 @app.get('/api/profile')

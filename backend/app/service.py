@@ -30,7 +30,7 @@ class Store:
         token = secrets.token_urlsafe(32)
         profile = {**Profile.model_validate(profile).model_dump(), 'id': uid}
         with self.engine.begin() as conn:
-            conn.execute(db.users.insert().values(id=uid, token_hash=hashlib.sha256(token.encode()).hexdigest(), profile=profile))
+            conn.execute(db.users.insert().values(id=uid, token_hash=hashlib.sha256(token.encode()).hexdigest(), profile=profile, token_expires_at=time.time() + 7 * 24 * 3600))
             conn.execute(db.carts.insert().values(user_id=uid, restaurant_id=None, items={}, version=0))
             if account:
                 email, password_hash = account
@@ -41,7 +41,14 @@ class Store:
         if not token or len(token) > 256:
             return None
         with self.engine.connect() as conn:
-            return conn.execute(select(db.users.c.profile).where(db.users.c.token_hash == hashlib.sha256(token.encode()).hexdigest())).scalar_one_or_none()
+            row = conn.execute(select(db.users.c.profile, db.users.c.token_expires_at,
+                                      db.users.c.budget_override_until).where(
+                db.users.c.token_hash == hashlib.sha256(token.encode()).hexdigest())).one_or_none()
+        if not row or (row.token_expires_at and row.token_expires_at < time.time()):
+            return None
+        profile = dict(row.profile)
+        profile['_budget_override'] = bool(row.budget_override_until and row.budget_override_until > time.time())
+        return profile
 
     @contextmanager
     def transaction(self, user):
@@ -51,6 +58,19 @@ class Store:
             # Serialize changes to the same cart, including order placement.
             cart = conn.execute(select(db.carts).where(db.carts.c.user_id == user['id']).with_for_update()).mappings().one()
             yield conn, dict(cart)
+
+    def revoke_token(self, user):
+        with self.engine.begin() as conn:
+            conn.execute(db.users.update().where(db.users.c.id == user['id']).values(
+                token_hash=hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest(),
+                token_expires_at=0))
+
+    def set_budget_override(self, user, minutes=10):
+        until = time.time() + minutes * 60
+        with self.engine.begin() as conn:
+            conn.execute(db.users.update().where(db.users.c.id == user['id']).values(
+                budget_override_until=until))
+        return {'budget_override_until': until, 'minutes': minutes}
 
     def orders_for(self, user):
         with self.engine.connect() as conn:
@@ -113,7 +133,7 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
     out = []
     candidates = {}
     etas = {}
-    price_cap = min(user.get('budget', 1_000_000), max_price if max_price is not None else 1_000_000)
+    price_cap = min(1_000_000 if user.get('_budget_override') else user.get('budget', 1_000_000), max_price if max_price is not None else 1_000_000)
     with store.engine.connect() as conn:
         statement = select(db.restaurants).where(db.restaurants.c.is_open.is_(True))
         if city:

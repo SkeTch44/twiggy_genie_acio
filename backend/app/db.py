@@ -29,7 +29,9 @@ dishes = Table('dishes', metadata,
     CheckConstraint("veg_type IN ('veg', 'egg', 'nonveg')"))
 users = Table('users', metadata,
     Column('id', String, primary_key=True), Column('token_hash', String(64), nullable=False, unique=True),
-    Column('profile', JSON, nullable=False))
+    Column('profile', JSON, nullable=False),
+    Column('token_expires_at', Float, nullable=True),
+    Column('budget_override_until', Float, nullable=True))
 accounts = Table('accounts', metadata,
     Column('email', String(254), primary_key=True),
     Column('user_id', ForeignKey('users.id'), nullable=False, unique=True),
@@ -84,6 +86,11 @@ def initialize(engine, restaurant_rows, dish_rows):
         # lack a snapshot and are deliberately rejected on placement.
         if 'snapshot_hash' not in {c['name'] for c in inspect(conn).get_columns('confirmations')}:
             conn.exec_driver_sql('ALTER TABLE confirmations ADD COLUMN snapshot_hash VARCHAR(64)')
+        # Versioned additive migrations (v2): session expiry + budget override.
+        user_cols = {c['name'] for c in inspect(conn).get_columns('users')}
+        for col in ('token_expires_at', 'budget_override_until'):
+            if col not in user_cols:
+                conn.exec_driver_sql(f'ALTER TABLE users ADD COLUMN {col} FLOAT')
         for table, rows in ((restaurants, restaurant_rows), (dishes, dish_rows)):
             existing = set(conn.execute(select(table.c.id)).scalars())
             missing = [row for row in rows if row['id'] not in existing]
