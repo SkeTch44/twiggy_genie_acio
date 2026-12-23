@@ -12,7 +12,7 @@ services:
       - key: GOOGLE_GENAI_USE_VERTEXAI
         value: "FALSE"
       - key: GENIE_MODEL
-        value: gemini-flash-latest
+        value: gemini-3.5-flash-lite
       - key: MCP_URL
         sync: false
       - key: RAG_MODE
