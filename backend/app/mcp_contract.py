@@ -43,6 +43,8 @@ class Dish(TypedDict):
     eta_min: int
     eligible: bool
     ineligible_reason: str
+    calories_kcal: int
+    protein_g: int
 
 
 class SearchRestaurant(Restaurant):
@@ -70,6 +72,7 @@ class CartLine(TypedDict):
     qty: int
     unit_price: int
     line_total: int
+    calories_kcal: int
 
 
 class Cart(TypedDict):
@@ -77,6 +80,7 @@ class Cart(TypedDict):
     restaurant_id: str | None
     items: list[CartLine]
     total: int
+    total_calories_kcal: int
 
 
 class Preview(Cart):

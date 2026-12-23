@@ -51,7 +51,7 @@ class TurnResult:
             ok = result is not None and 'error' not in result
             self.trace.append({'tool': name, 'stage': 'result', 'ok': ok, **({'error': result['error']} if result and 'error' in result else {})})
             if ok and name in ('add_to_cart', 'view_cart', 'preview_order'):
-                self.cart = {k: result[k] for k in ('restaurant_id', 'items', 'total')}
+                self.cart = {k: result[k] for k in ('restaurant_id', 'items', 'total', 'total_calories_kcal')}
             if ok and name == 'preview_order' and result['within_budget']:
                 self.preview = result
         usage = getattr(event, 'usage_metadata', None)
@@ -66,7 +66,18 @@ class TurnResult:
                 self.reply = text
 
     def output(self):
-        return {'reply': self.reply or 'Please clarify what you would like to order.',
+        reply = self.reply
+        if not reply:
+            blocked = [t for t in self.trace if t.get('stage') == 'result' and not t.get('ok')]
+            if blocked:
+                reply = ('I could not add that — it breaks a rule on your profile '
+                         '(diet, allergen, budget or a closed restaurant). '
+                         'Tell me a different dish and I will find an eligible option.')
+            elif self.preview:
+                reply = 'Your order preview is ready — please review and approve it.'
+            elif self.cart and self.cart.get('items'):
+                reply = 'Added to your cart. Say checkout when you are ready.'
+        return {'reply': reply or 'Please clarify what you would like to order.',
                 'trace': self.trace, 'cart': self.cart, 'preview': self.preview,
                 'usage': self.usage if self.usage_available else None}
 

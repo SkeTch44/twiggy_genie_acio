@@ -89,3 +89,18 @@ def initialize(engine, restaurant_rows, dish_rows):
             missing = [row for row in rows if row['id'] not in existing]
             if missing:
                 conn.execute(table.insert(), missing)
+
+
+# Bonus: group orders — friends add items from a shared link/code.
+group_orders = Table('group_orders', metadata,
+    Column('code', String(16), primary_key=True),
+    Column('host_user_id', ForeignKey('users.id'), nullable=False),
+    Column('restaurant_id', ForeignKey('restaurants.id'), nullable=True),
+    Column('status', String, nullable=False),  # open | checked_out | closed
+    Column('created_at', Float, nullable=False))
+group_items = Table('group_items', metadata,
+    Column('id', String, primary_key=True),
+    Column('group_code', ForeignKey('group_orders.code'), nullable=False, index=True),
+    Column('user_id', ForeignKey('users.id'), nullable=False),
+    Column('dish_id', ForeignKey('dishes.id'), nullable=False),
+    Column('qty', Integer, nullable=False))

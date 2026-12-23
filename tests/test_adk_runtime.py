@@ -6,7 +6,7 @@ import pytest
 from backend.app import adk_runtime, service
 from backend.app.main import app
 
-CART = {'restaurant_id': 'R001', 'items': [{'dish_id': 'D0001', 'name': 'Dosa', 'qty': 1, 'unit_price': 100, 'line_total': 100}], 'total': 100}
+CART = {'restaurant_id': 'R001', 'items': [{'dish_id': 'D0001', 'name': 'Dosa', 'qty': 1, 'unit_price': 100, 'line_total': 100, 'calories_kcal': 330}], 'total': 100, 'total_calories_kcal': 330, 'total_calories_kcal': 330}
 PREVIEW = {**CART, 'confirmation_id': 'cfm_a', 'within_budget': True, 'budget_message': ''}
 
 

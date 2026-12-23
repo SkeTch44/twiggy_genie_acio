@@ -12,6 +12,9 @@
  button{padding:12px 18px;border-radius:10px;border:0;background:#f59e0b;font-weight:600}
 </style></head><body><aside id="side">
  <h3>Your cart</h3><div id="cartpanel">Empty</div>
+ <h3>Group order</h3>
+ <button id="creategroup" type="button">Create group link</button>
+ <div id="groupbox" class="trace">Friends open the link and add their own items.</div>
  <h3>Account</h3>
  <div id="authbox">
   <input id="email" placeholder="email" autocomplete="email">
@@ -88,7 +91,7 @@ function renderCart(cart){
   if(!cart||!cart.items.length){el.textContent='Empty';return;}
   el.innerHTML='';
   cart.items.forEach(i=>{const d=document.createElement('div');d.textContent=i.qty+'× '+i.name+' — ₹'+i.line_total;el.appendChild(d);});
-  const t=document.createElement('div');t.innerHTML='<b>Total ₹'+cart.total+'</b>';el.appendChild(t);
+  const t=document.createElement('div');t.innerHTML='<b>Total ₹'+cart.total+'</b>'+(cart.total_calories_kcal?' · ~'+cart.total_calories_kcal+' kcal':'');el.appendChild(t);
 }
 async function authCall(path,body){
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -106,6 +109,32 @@ document.getElementById('login').onclick=async()=>{try{
   await authCall('/api/auth/login',{email:email.value,password:password.value});
 }catch(e){authmsg.textContent=e.message;}};
 if(token)document.getElementById('authmsg').textContent='Signed in (saved session).';
+async function showGroup(code){
+  await ensureToken();
+  const r=await fetch('/api/groups/'+code,{headers:{'Authorization':'Bearer '+token}});
+  const g=await r.json();
+  const el=document.getElementById('groupbox');
+  if(g.error){el.textContent='Group not found.';return;}
+  el.innerHTML='';
+  const head=document.createElement('div');
+  head.textContent='Group '+g.code+' · '+g.status+' · Total ₹'+g.total+' · ~'+g.total_calories_kcal+' kcal';
+  el.appendChild(head);
+  g.items.forEach(i=>{const d=document.createElement('div');
+    d.textContent=i.qty+'× '+i.name+' — ₹'+i.line_total;el.appendChild(d);});
+  const hint=document.createElement('div');
+  hint.textContent='Tell Genie a dish to add yours, or ask the host to check out.';
+  el.appendChild(hint);
+}
+document.getElementById('creategroup').onclick=async()=>{
+  await ensureToken();
+  const r=await fetch('/api/groups',{method:'POST',headers:{'Authorization':'Bearer '+token}});
+  const g=await r.json();
+  const link=location.origin+g.share_path;
+  document.getElementById('groupbox').textContent='Share this link: '+link;
+  showGroup(g.code);
+};
+const groupParam=new URLSearchParams(location.search).get('group');
+if(groupParam)showGroup(groupParam);
 document.getElementById('f').onsubmit=async e=>{
   e.preventDefault();if(busy)return;const inp=document.getElementById('in');const text=inp.value.trim();if(!text)return;
   busy=true;clearApproval();add('user',text);inp.value='';

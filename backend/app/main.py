@@ -224,6 +224,27 @@ def legacy_chat(body: ChatIn, authorization: str | None = Header(None)):
     return out
 
 
+@app.post('/api/groups')
+def create_group(authorization: str | None = Header(None)):
+    return service.create_group(_auth(authorization))
+
+
+@app.get('/api/groups/{code}')
+def view_group(code: str, authorization: str | None = Header(None)):
+    return service.view_group(_auth(authorization), code)
+
+
+@app.post('/api/groups/{code}/add')
+def add_to_group(code: str, dish_id: str, quantity: int = 1,
+                 authorization: str | None = Header(None)):
+    return service.add_to_group(_auth(authorization), code, dish_id, quantity)
+
+
+@app.post('/api/groups/{code}/checkout')
+def checkout_group(code: str, authorization: str | None = Header(None)):
+    return service.checkout_group(_auth(authorization), code)
+
+
 @app.get("/")
 def home():
     return FileResponse(Path(__file__).resolve().parents[2] / "genie-web/index.html")

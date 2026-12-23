@@ -16,9 +16,9 @@ def user():
 
 
 def preview():
-    return {'confirmation_id': 'cfm_test', 'restaurant_id': 'R001', 'total': 100,
+    return {'confirmation_id': 'cfm_test', 'restaurant_id': 'R001', 'total': 100, 'total_calories_kcal': 330,
             'within_budget': True, 'budget_message': '', 'items': [
-                {'dish_id': 'D0001', 'name': 'Dosa', 'qty': 1, 'unit_price': 100, 'line_total': 100}]}
+                {'dish_id': 'D0001', 'name': 'Dosa', 'qty': 1, 'unit_price': 100, 'line_total': 100, 'calories_kcal': 330}]}
 
 
 def test_durable_approval_two_connections_and_replay():

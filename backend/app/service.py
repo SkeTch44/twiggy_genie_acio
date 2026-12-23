@@ -84,8 +84,24 @@ def _public_restaurant(r):
     return {k: v for k, v in r.items() if k not in ('description', 'distance_km', 'prep_time_min')}
 
 
+import json as _json
+from pathlib import Path as _Path
+_CAL = _json.loads((_Path(__file__).resolve().parents[2] / 'data' / 'calories.json').read_text())
+_CAL_DISHES = _CAL['dishes']
+_CAL_MULT = _CAL['_meta']['variant_multipliers']
+
+
+def dish_calories(name):
+    base, _, variant = name.partition(' (')
+    entry = _CAL_DISHES.get(base.strip(), {'kcal': 400, 'protein_g': 10})
+    mult = _CAL_MULT.get(variant.rstrip(')').strip(), 1.0)
+    return round(entry['kcal'] * mult), round(entry['protein_g'] * mult)
+
+
 def _public_dish(d):
-    return {k: v for k, v in d.items() if k not in ('description', 'search_text')}
+    kcal, protein = dish_calories(d['name'])
+    return {**{k: v for k, v in d.items() if k not in ('description', 'search_text')},
+            'calories_kcal': kcal, 'protein_g': protein}
 
 
 # ---------- exactly seven MCP tools ----------
@@ -190,10 +206,13 @@ def _cart_lines(cart, dishes):
     lines = []
     for dish_id, qty in sorted(cart['items'].items()):
         d = dishes[dish_id]
+        kcal, _protein = dish_calories(d['name'])
         lines.append({'dish_id': dish_id, 'name': d['name'], 'qty': qty,
-                      'unit_price': d['price'], 'line_total': d['price'] * qty})
+                      'unit_price': d['price'], 'line_total': d['price'] * qty,
+                      'calories_kcal': kcal * qty})
     return {'restaurant_id': cart['restaurant_id'], 'items': lines,
-            'total': sum(line['line_total'] for line in lines)}
+            'total': sum(line['line_total'] for line in lines),
+            'total_calories_kcal': sum(line['calories_kcal'] for line in lines)}
 
 
 def _check_items(user, cart, dishes, restaurants):
@@ -329,3 +348,105 @@ def cancel_order(user, order_id):
             return {'error': 'cancellation_unavailable'}
         conn.execute(db.orders.update().where(db.orders.c.id == order_id).values(status='cancelled'))
         return _order_response(order, 'cancelled')
+
+
+# ---------- Bonus: group orders (shared link, per-person guardrails) ----------
+def create_group(user):
+    code = secrets.token_urlsafe(6).replace('-', '').replace('_', '')[:8].upper()
+    with store.engine.begin() as conn:
+        conn.execute(db.group_orders.insert().values(
+            code=code, host_user_id=user['id'], restaurant_id=None,
+            status='open', created_at=time.time()))
+    return {'code': code, 'share_path': f'/?group={code}', 'status': 'open'}
+
+
+def _group_view(conn, code):
+    group = conn.execute(select(db.group_orders).where(
+        db.group_orders.c.code == code)).mappings().one_or_none()
+    if not group:
+        return None
+    rows = conn.execute(select(db.group_items).where(
+        db.group_items.c.group_code == code)).mappings().all()
+    dishes, _ = _catalog(conn, [r['dish_id'] for r in rows])
+    items, total, kcal_total = [], 0, 0
+    for r in rows:
+        d = dishes[r['dish_id']]
+        kcal, _p = dish_calories(d['name'])
+        items.append({'dish_id': d['id'], 'name': d['name'], 'qty': r['qty'],
+                      'added_by': r['user_id'], 'unit_price': d['price'],
+                      'line_total': d['price'] * r['qty'],
+                      'calories_kcal': kcal * r['qty']})
+        total += d['price'] * r['qty']
+        kcal_total += kcal * r['qty']
+    return {'code': code, 'status': group['status'],
+            'restaurant_id': group['restaurant_id'],
+            'host_user_id': group['host_user_id'],
+            'items': items, 'total': total, 'total_calories_kcal': kcal_total}
+
+
+def view_group(user, code):
+    with store.engine.connect() as conn:
+        view = _group_view(conn, code)
+    return view or {'error': 'group_not_found'}
+
+
+def add_to_group(user, code, dish_id, quantity=1):
+    if type(quantity) is not int or not 1 <= quantity <= guardrails.MAX_QTY_PER_DISH:
+        return {'error': 'quantity_limit', 'message': 'Quantity must be an integer from 1 to 10.'}
+    with store.engine.begin() as conn:
+        group = conn.execute(select(db.group_orders).where(
+            db.group_orders.c.code == code)).mappings().one_or_none()
+        if not group:
+            return {'error': 'group_not_found'}
+        if group['status'] != 'open':
+            return {'error': 'group_closed', 'message': 'This group order is closed.'}
+        dishes, restaurants = _catalog(conn, [dish_id])
+        if dish_id not in dishes:
+            return {'error': 'dish_not_found'}
+        dish = dishes[dish_id]
+        # Each friend's own diet/allergens apply to what they add.
+        ok, reason = guardrails.check_dish_for_user(user, restaurants[dish['restaurant_id']], dish)
+        if not ok:
+            return {'error': 'guardrail_blocked', 'message': reason}
+        if group['restaurant_id'] and group['restaurant_id'] != dish['restaurant_id']:
+            return {'error': 'one_restaurant_per_cart',
+                    'message': 'Group is ordering from another restaurant.'}
+        if not group['restaurant_id']:
+            conn.execute(db.group_orders.update().where(
+                db.group_orders.c.code == code).values(restaurant_id=dish['restaurant_id']))
+        conn.execute(db.group_items.insert().values(
+            id='gi_' + uuid.uuid4().hex[:12], group_code=code,
+            user_id=user['id'], dish_id=dish_id, qty=quantity))
+        return _group_view(conn, code)
+
+
+def checkout_group(user, code):
+    """Host copies the group items into their own cart, then the normal
+    preview -> approval -> place_order flow applies. Host guardrails and
+    budget are re-checked on the whole cart."""
+    with store.engine.begin() as conn:
+        view = _group_view(conn, code)
+        if not view:
+            return {'error': 'group_not_found'}
+        if view['host_user_id'] != user['id']:
+            return {'error': 'host_only', 'message': 'Only the host can check out the group.'}
+        if view['status'] != 'open' or not view['items']:
+            return {'error': 'group_closed', 'message': 'Group is closed or empty.'}
+        merged = {}
+        for item in view['items']:
+            merged[item['dish_id']] = merged.get(item['dish_id'], 0) + item['qty']
+    # Reuse the normal cart path so every guardrail runs again for the host.
+    with store.transaction(user) as (conn, cart):
+        dishes, restaurants = _catalog(conn, merged, lock=True)
+        new_cart = {'restaurant_id': view['restaurant_id'], 'items': merged}
+        error = _check_items(user, new_cart, dishes, restaurants)
+        if error:
+            return error
+        conn.execute(db.carts.update().where(db.carts.c.user_id == user['id']).values(
+            items=merged, restaurant_id=view['restaurant_id'], version=cart['version'] + 1))
+        conn.execute(delete(db.confirmations).where(db.confirmations.c.user_id == user['id']))
+        result = _cart_lines(new_cart, dishes)
+    with store.engine.begin() as conn:
+        conn.execute(db.group_orders.update().where(
+            db.group_orders.c.code == code).values(status='checked_out'))
+    return result
