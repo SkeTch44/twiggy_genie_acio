@@ -37,3 +37,14 @@ def test_adk_factory_with_real_sdk(monkeypatch):
     assert agent.name == 'twiggy_genie'
     assert len(toolsets) == 2
     assert 'test-token' not in agent.instruction
+
+
+def test_fallback_model_requires_groq_key(monkeypatch):
+    from backend.app.adk_agent import fallback_model
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+    assert fallback_model() is None
+    monkeypatch.setenv('GROQ_API_KEY', 'test-key')
+    monkeypatch.delenv('GENIE_FALLBACK_MODEL', raising=False)
+    assert fallback_model() == 'groq/openai/gpt-oss-120b'
+    monkeypatch.setenv('GENIE_FALLBACK_MODEL', 'groq/openai/gpt-oss-20b')
+    assert fallback_model() == 'groq/openai/gpt-oss-20b'

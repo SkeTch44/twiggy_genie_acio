@@ -13,6 +13,12 @@ services:
         value: "FALSE"
       - key: GENIE_MODEL
         value: gemini-3.5-flash-lite
+      # Optional Groq fallback, used only when Gemini rate-limits.
+      # Leave GROQ_API_KEY unset to disable the fallback entirely.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GENIE_FALLBACK_MODEL
+        value: groq/openai/gpt-oss-120b
       - key: MCP_URL
         sync: false
       - key: RAG_MODE

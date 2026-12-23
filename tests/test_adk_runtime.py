@@ -103,3 +103,66 @@ def test_chat_api_uses_runtime_and_explicit_approval(monkeypatch):
         assert c.post('/api/genie/approve',headers=h,json={'confirmation_id':'cfm_a','approved':False}).status_code==422
         assert c.post('/api/genie/approve',headers=h,json={'confirmation_id':'cfm_a','approved':True}).json()['order_id']=='ord_1'
         assert seen[0][1:3]==seen[1][1:3] and seen[0][1]==token
+
+
+def test_rate_limit_detection():
+    assert adk_runtime.is_rate_limit_error(Exception('429 RESOURCE_EXHAUSTED'))
+    assert adk_runtime.is_rate_limit_error(Exception('503 model overloaded, high demand'))
+    err = Exception('boom'); err.status_code = 429
+    assert adk_runtime.is_rate_limit_error(err)
+    assert not adk_runtime.is_rate_limit_error(ValueError('invalid dish id'))
+    assert not adk_runtime.is_rate_limit_error(TimeoutError())
+
+
+def _fake_result(text='done'):
+    result = adk_runtime.TurnResult()
+    result.consume(event(text=text))
+    return result
+
+
+def test_groq_fallback_only_on_rate_limit(monkeypatch):
+    monkeypatch.setenv('GROQ_API_KEY', 'test-groq-key')
+    calls = []
+    async def fake_once(token, user, sessions, message, *, emit, memory, model_override=None):
+        calls.append(model_override)
+        if model_override is None:
+            exc = Exception('429 RESOURCE_EXHAUSTED quota')
+            exc.partial_trace = [{'tool': 'search_restaurants', 'stage': 'call'}]
+            raise exc
+        return _fake_result('via groq')
+    monkeypatch.setattr(adk_runtime, '_run_once', fake_once)
+    out = asyncio.run(adk_runtime.run_adk_turn('t', 'u', object(), 'order dosa'))
+    assert out['reply'] == 'via groq'
+    assert out['model_provider'] == 'groq-fallback'
+    assert calls == [None, 'groq/openai/gpt-oss-120b']
+
+
+def test_groq_fallback_refused_after_cart_mutation(monkeypatch):
+    monkeypatch.setenv('GROQ_API_KEY', 'test-groq-key')
+    async def fake_once(token, user, sessions, message, *, emit, memory, model_override=None):
+        exc = Exception('429 RESOURCE_EXHAUSTED')
+        exc.partial_trace = [{'tool': 'add_to_cart', 'stage': 'call'}]
+        raise exc
+    monkeypatch.setattr(adk_runtime, '_run_once', fake_once)
+    with pytest.raises(Exception, match='429'):
+        asyncio.run(adk_runtime.run_adk_turn('t', 'u', object(), 'order dosa'))
+
+
+def test_no_fallback_without_groq_key_or_on_other_errors(monkeypatch):
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+    async def rate_limited(token, user, sessions, message, *, emit, memory, model_override=None):
+        exc = Exception('429 RESOURCE_EXHAUSTED')
+        exc.partial_trace = []
+        raise exc
+    monkeypatch.setattr(adk_runtime, '_run_once', rate_limited)
+    with pytest.raises(Exception, match='429'):
+        asyncio.run(adk_runtime.run_adk_turn('t', 'u', object(), 'hi'))
+
+    monkeypatch.setenv('GROQ_API_KEY', 'test-groq-key')
+    async def broken(token, user, sessions, message, *, emit, memory, model_override=None):
+        exc = ValueError('bad request')
+        exc.partial_trace = []
+        raise exc
+    monkeypatch.setattr(adk_runtime, '_run_once', broken)
+    with pytest.raises(ValueError):
+        asyncio.run(adk_runtime.run_adk_turn('t', 'u', object(), 'hi'))

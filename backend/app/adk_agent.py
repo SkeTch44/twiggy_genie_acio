@@ -65,7 +65,22 @@ def connection_settings(token: str) -> tuple[str, str, dict[str, str]]:
     return url, model, {'Authorization': f'Bearer {token}'}
 
 
-def create_genie_agent(token: str, *, allow_order: bool = True, memory=None):
+def fallback_model() -> str | None:
+    """Groq fallback model id, or None when no Groq key is configured.
+
+    Gemini stays primary. The fallback only runs when Gemini rate-limits
+    (see adk_runtime); without GROQ_API_KEY the behaviour is unchanged.
+    """
+    if not os.environ.get('GROQ_API_KEY', '').strip():
+        return None
+    model = os.environ.get('GENIE_FALLBACK_MODEL', 'groq/openai/gpt-oss-120b').strip()
+    if not model or any(c.isspace() for c in model):
+        raise ValueError('GENIE_FALLBACK_MODEL must be a single model id')
+    return model
+
+
+def create_genie_agent(token: str, *, allow_order: bool = True, memory=None,
+                       model_override: str | None = None):
     """Return (ADK LlmAgent, toolsets); caller owns async toolset cleanup.
 
     The two allowlists are disjoint. Only place_order requests ADK confirmation.
@@ -73,6 +88,11 @@ def create_genie_agent(token: str, *, allow_order: bool = True, memory=None):
     publicly. Backend confirmation validation is independently mandatory.
     """
     url, model, headers = connection_settings(token)
+    if model_override:
+        # Non-Gemini providers (Groq fallback) go through ADK's LiteLLM
+        # bridge; LiteLLM reads the provider key (GROQ_API_KEY) from env.
+        from google.adk.models.lite_llm import LiteLlm
+        model = LiteLlm(model=model_override)
     from google.adk.agents import LlmAgent
     from google.adk.tools.mcp_tool import McpToolset
     from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams

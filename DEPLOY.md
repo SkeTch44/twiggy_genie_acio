@@ -20,6 +20,11 @@ The FastAPI process serves everything on one domain:
    - `GOOGLE_API_KEY` = Gemini key (never commit it)
    - `MCP_URL` = `https://<your-render-domain>/mcp`
    - `GENIE_MODEL` = `gemini-flash-latest`
+   - `GROQ_API_KEY` = optional Groq key; Genie retries a turn on Groq
+     (`GENIE_FALLBACK_MODEL`, default `groq/openai/gpt-oss-120b`) only when
+     Gemini rate-limits (429/503) before any cart mutation. Leave unset to
+     disable. Free Groq limits are tight (100 requests/day, 8K tokens/min),
+     so this is a safety net, not a second primary.
 4. Deploy, then verify:
    - `https://<domain>/health` → `{"ok": true, "restaurants": 120, "dishes": 3000}`
    - `python scripts/check_mcp.py https://<domain>` → full MCP order flow

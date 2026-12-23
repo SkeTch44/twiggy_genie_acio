@@ -5,7 +5,7 @@ import asyncio
 import logging
 import time
 from contextlib import aclosing
-from .adk_agent import create_genie_agent, connection_settings, DISCOVERY_TOOLS
+from .adk_agent import create_genie_agent, connection_settings, fallback_model, DISCOVERY_TOOLS
 from .mcp_contract import validate_output
 from .genie_state import GenieState, session_url
 from . import service
@@ -82,17 +82,35 @@ class TurnResult:
                 'usage': self.usage if self.usage_available else None}
 
 
-async def run_adk_turn(token, user_id, sessions, message, *, emit=None, memory=None):
+def is_rate_limit_error(exc: BaseException) -> bool:
+    """True for Gemini quota/overload failures worth a Groq fallback retry."""
+    for attr in ('status_code', 'code'):
+        if getattr(exc, attr, None) in (429, 503):
+            return True
+    text = f'{type(exc).__name__}: {exc}'.lower()
+    return any(marker in text for marker in (
+        '429', 'resource_exhausted', 'resource exhausted', 'rate limit',
+        'rate_limit', 'quota', '503', 'unavailable', 'high demand',
+        'overloaded',
+    ))
+
+
+MUTATION_TOOLS = frozenset({'add_to_cart', 'preview_order'})
+
+
+async def _run_once(token, user_id, sessions, message, *, emit, memory,
+                    model_override=None):
     from google.adk.runners import Runner
     from google.adk.agents.run_config import RunConfig
     from google.genai import types
-    agent, toolsets = create_genie_agent(token, allow_order=False, memory=memory)
+    agent, toolsets = create_genie_agent(token, allow_order=False, memory=memory,
+                                         model_override=model_override)
     runner = Runner(app_name=APP_NAME, agent=agent, session_service=sessions)
+    result = TurnResult()
     try:
         session = await sessions.get_session(app_name=APP_NAME, user_id=user_id, session_id='default')
         if session is None:
             session = await sessions.create_session(app_name=APP_NAME, user_id=user_id, session_id='default')
-        result = TurnResult()
         stream = runner.run_async(user_id=user_id, session_id=session.id,
                                   new_message=types.Content(role='user', parts=[types.Part(text=message)]),
                                   run_config=RunConfig(max_llm_calls=8))
@@ -106,10 +124,42 @@ async def run_adk_turn(token, user_id, sessions, message, *, emit=None, memory=N
                         await emit('tool', entry)
                     if result.cart is not None and result.cart is not previous_cart:
                         await emit('cart', result.cart)
-        return result.output()
+        return result
+    except BaseException as exc:
+        # Carry the partial trace so the caller can refuse an unsafe retry.
+        exc.partial_trace = result.trace
+        raise
     finally:
         for toolset in toolsets:
             await toolset.close()
+
+
+async def run_adk_turn(token, user_id, sessions, message, *, emit=None, memory=None):
+    """Gemini primary; one Groq retry only on rate-limit/overload.
+
+    The retry is refused if the failed turn already mutated the cart or
+    created a preview, so a fallback can never double-add items. Guardrails
+    live in the MCP tools, so they hold identically on either provider.
+    """
+    try:
+        result = await _run_once(token, user_id, sessions, message,
+                                 emit=emit, memory=memory)
+        out = result.output()
+        out['model_provider'] = 'gemini'
+        return out
+    except Exception as exc:
+        fallback = fallback_model()
+        mutated = any(entry.get('tool') in MUTATION_TOOLS
+                      for entry in getattr(exc, 'partial_trace', []))
+        if not fallback or mutated or not is_rate_limit_error(exc):
+            raise
+        log.warning('Gemini rate-limited; retrying turn on Groq fallback %s', fallback)
+        result = await _run_once(token, user_id, sessions, message,
+                                 emit=emit, memory=memory,
+                                 model_override=fallback)
+        out = result.output()
+        out['model_provider'] = 'groq-fallback'
+        return out
 
 
 async def place_via_mcp(token, confirmation_id):
