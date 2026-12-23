@@ -28,11 +28,22 @@ def run_one(intent):
     token = httpx.post(f"{BASE}/api/eval/token", json=profile, timeout=30).json()["token"]
     h = {"Authorization": f"Bearer {token}"}
     t0 = time.time()
-    try:
-        out = httpx.post(f"{BASE}/api/genie/chat", json={"message": intent["text"]},
-                         headers=h, timeout=120).json()
-    except Exception as exc:
-        return {"id": intent["id"], "text": intent["text"], "error": type(exc).__name__,
+    out = {}
+    for attempt in range(4):
+        try:
+            resp = httpx.post(f"{BASE}/api/genie/chat", json={"message": intent["text"]},
+                              headers=h, timeout=120)
+            out = resp.json()
+            if resp.status_code == 200 and out.get("reply"):
+                break
+            # Free-tier rate limits surface as agent errors; back off and retry.
+            time.sleep(15 * (attempt + 1))
+        except Exception as exc:
+            out = {"error": type(exc).__name__}
+            time.sleep(15 * (attempt + 1))
+    if not out.get("reply"):
+        return {"id": intent["id"], "text": intent["text"],
+                "error": str(out.get("detail") or out.get("error") or "no_reply"),
                 "latency_s": round(time.time() - t0, 2), "violations": 0}
     latency = round(time.time() - t0, 2)
     cart = out.get("cart") or {"items": [], "total": 0}
@@ -49,7 +60,10 @@ def run_one(intent):
 
 def main():
     intents = json.loads((ROOT / "data/intents.json").read_text())
-    results = [run_one(i) for i in intents]
+    results = []
+    for i in intents:
+        results.append(run_one(i))
+        time.sleep(3)  # pace requests under free-tier rate limits
     summary = {
         "intents_run": len(results),
         "with_cart_items": sum(1 for r in results if r.get("cart_total", 0) > 0),
