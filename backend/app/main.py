@@ -8,7 +8,7 @@ import json
 from contextlib import suppress
 import logging
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import agent, service, auth, adk_runtime
@@ -299,9 +299,28 @@ def checkout_group(code: str, authorization: str | None = Header(None)):
     return service.checkout_group(_auth(authorization), code)
 
 
+_WEB_DIR = Path(__file__).resolve().parents[2] / "genie-web"
+
+
 @app.get("/")
 def home():
-    return FileResponse(Path(__file__).resolve().parents[2] / "genie-web/index.html")
+    return FileResponse(_WEB_DIR / "index.html")
+
+
+@app.get("/logo-128.webp")
+def logo():
+    return FileResponse(_WEB_DIR / "logo-128.webp", media_type="image/webp")
+
+
+@app.get("/food/small/{name}")
+def food_image(name: str):
+    # Dish photos only: plain filename, webp, inside genie-web/food/small.
+    if "/" in name or "\\" in name or not name.endswith(".webp"):
+        return JSONResponse({"error": {"code": "NOT_FOUND", "message": "Route not found"}}, status_code=404)
+    path = _WEB_DIR / "food" / "small" / name
+    if not path.is_file():
+        return JSONResponse({"error": {"code": "NOT_FOUND", "message": "Route not found"}}, status_code=404)
+    return FileResponse(path, media_type="image/webp")
 
 # Mounted last so REST routes match first; /mcp falls through to MCP.
 app.mount("/", _mcp_app)

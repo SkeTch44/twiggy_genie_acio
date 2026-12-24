@@ -71,7 +71,7 @@ def chat(user, message: str, session: dict):
         return {"reply": f"Your order is: {res.get('status', 'unknown')}.", "trace": trace,
                 "cart": service.view_cart(user)}
 
-    if any(w in low for w in ("checkout", "preview", "bill")):
+    if any(w in low for w in ("checkout", "preview", "bill", "review")):
         res = tool("preview_order", service.preview_order)
         if "error" in res:
             return {"reply": res.get("message", "Your cart is empty — tell me a dish first."), "trace": trace,
@@ -107,5 +107,5 @@ def chat(user, message: str, session: dict):
     if "error" in res:
         return {"reply": res.get("message", "I can't add that."), "trace": trace,
                 "cart": service.view_cart(user)}
-    return {"reply": f"Added {qty}× {dish['name']}. Cart total ₹{res['total']}. Say 'checkout' when ready, or add more.",
+    return {"reply": f"Added {qty}× {dish['name']}. Cart total ₹{res['total']}. Say 'review my order' when ready, or add more.",
             "trace": trace, "cart": res}

@@ -76,7 +76,7 @@ class TurnResult:
             elif self.preview:
                 reply = 'Your order preview is ready — please review and approve it.'
             elif self.cart and self.cart.get('items'):
-                reply = 'Added to your cart. Say checkout when you are ready.'
+                reply = 'Added to your cart. Say review my order when you are ready.'
         return {'reply': reply or 'Please clarify what you would like to order.',
                 'trace': self.trace, 'cart': self.cart, 'preview': self.preview,
                 'usage': self.usage if self.usage_available else None}

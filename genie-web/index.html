@@ -1,174 +1,821 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Twiggy Genie</title>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie — order by just saying it</title>
+<link rel="icon" type="image/webp" href="logo-128.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
- body{font-family:system-ui,sans-serif;margin:0;background:#0f1115;color:#eee;display:flex;min-height:100vh}aside{width:260px;padding:16px;border-right:1px solid #262b36;display:flex;flex-direction:column;gap:8px}aside input,aside select{width:100%;box-sizing:border-box;padding:9px;border-radius:8px;border:1px solid #333;background:#171b23;color:#eee}@media(max-width:760px){body{flex-direction:column}aside{width:auto;border-right:0;border-bottom:1px solid #262b36}}
- main{flex:1;display:flex;flex-direction:column;max-width:720px;margin:auto;padding:16px}
- #log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
- .msg{padding:10px 14px;border-radius:14px;max-width:85%}
- .user{align-self:flex-end;background:#2563eb}.bot{align-self:flex-start;background:#1f2430}
- .trace{font-size:12px;color:#9fb3c8}.cart{font-size:13px;color:#ffd479}
- form{display:flex;gap:8px}input{flex:1;padding:12px;border-radius:10px;border:1px solid #333;background:#171b23;color:#eee}
- button{padding:12px 18px;border-radius:10px;border:0;background:#f59e0b;font-weight:600}
-</style></head><body><aside id="side">
- <h3>Your cart</h3><div id="cartpanel">Empty</div>
- <h3>Order tracking</h3>
- <div id="trackbox" class="trace">Place an order and live status appears here.</div>
- <h3>Group order</h3>
- <button id="creategroup" type="button">Create group link</button>
- <div id="groupbox" class="trace">Friends open the link and add their own items.</div>
- <h3>Account</h3>
- <div id="authbox">
-  <input id="email" placeholder="email" autocomplete="email">
-  <input id="password" type="password" placeholder="password" autocomplete="current-password">
-  <select id="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select>
-  <select id="city"><option>Delhi</option><option>Mumbai</option><option>Bengaluru</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
-  <input id="budget" type="number" value="500" min="0">
-  <input id="allergens" placeholder="allergens, comma separated">
-  <button id="signup" type="button">Sign up</button>
-  <button id="login" type="button">Log in</button>
-  <div id="authmsg" class="trace">Guest mode until you sign up / log in.</div>
- </div>
-</aside><main>
-<h2>🧞 Twiggy Genie</h2>
-<div id="log"><div class="msg bot">Hi! Tell me a dish — try “2 paneer butter masala”, then “checkout”, then use the approval button.</div></div>
-<form id="f"><input id="in" placeholder="Order in plain language…" autocomplete="off"><button>Send</button></form>
-</main><script>
-let token=null;
-let busy=false;
-let approvalButton=null;
-async function ensureToken(){
-  if(token) return;
-  const r=await fetch('/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({diet:'veg',allergens:['peanut'],city:'Delhi',budget:500})});
-  token=(await r.json()).token;
+:root{
+ --bg:#FFFFFF;--bg2:#F7F7F7;--panel:#F7F7F7;--panel2:#EFEFEF;--card:#FFFFFF;--yellow:#FFD400;--white:#ffffff;
+ --ink:#171717;--muted:#666666;--terra:#FFD400;--terra2:#FFD400;--green:#FFD400;--gold:#FFD400;
+ --line:#E5E5E5;--dark:#171717;--slate:#666666;
+ --ease:cubic-bezier(.2,0,0,1);--shadow:0 20px 48px rgba(0,0,0,.10);--shadow-sm:0 8px 24px rgba(0,0,0,.07);
 }
-const log=document.getElementById('log');
-function add(cls,text){const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
-async function request(path, body){
-  await ensureToken();
-  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});
-  const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:'Request failed');return out;
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:var(--ink);display:flex;height:100dvh;overflow:hidden;
+ background:var(--bg)}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit;transition:transform .12s var(--ease),background .15s,box-shadow .15s}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid rgba(255,212,0,.65);outline-offset:2px}
+/* ---------- left rail ---------- */
+#rail{width:272px;flex:none;display:flex;flex-direction:column;gap:14px;padding:18px 16px;overflow-y:auto}
+.logo-card{background:var(--white);border:1px solid var(--line);color:#111111;border-radius:22px;padding:18px 18px 16px;box-shadow:var(--shadow-sm)}
+.logo-row{display:flex;align-items:center;gap:10px}
+.logo-mark{width:40px;height:40px;border-radius:50%;background:#fff;border:1px solid var(--line);overflow:hidden;flex:none}
+.logo-mark img{width:100%;height:100%;object-fit:cover;display:block}
+.wordmark{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:21px;letter-spacing:-.02em}
+.wordmark em{color:#111111;font-style:normal}
+#topbar .wordmark em{color:#171717}
+.logo-sub{color:#666666;font-size:12.5px;margin:7px 0 14px}
+.newbtn{width:100%;background:#171717;color:#ffffff;font-weight:600;padding:13px;border-radius:999px;font-size:14.5px}
+.newbtn:hover{background:#333333}
+.rail-card{background:#F7F7F7;border:1px solid #E5E5E5;border-radius:22px;padding:14px 12px}
+.navitem{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:10px 12px;border-radius:13px;
+ font-size:14.5px;font-weight:500;color:#1c1c1c}
+.navitem:hover{background:#EFEFEF}
+.navitem svg{flex:none;opacity:.75}
+.navitem .count{margin-left:auto;background:var(--yellow);color:#111111;border-radius:999px;min-width:21px;height:21px;
+ display:inline-grid;place-items:center;font-size:12px;padding:0 6px;font-weight:700}
+.rail h4{margin:2px 12px 9px;font-size:13px;font-weight:600;color:#666666}
+.recent{display:block;width:100%;text-align:left;padding:7px 12px;border-radius:10px;font-size:13.5px;color:#333333;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent:hover{background:#EFEFEF;color:#111111}
+.taste-card{margin-top:auto;background:var(--yellow);color:#111111;border-radius:22px;
+ padding:18px;box-shadow:var(--shadow-sm)}
+.taste-card h4{margin:0 0 5px;color:#111111;font-size:15.5px;font-family:Fraunces,Georgia,serif}
+.taste-card p{margin:0 0 14px;font-size:13px;line-height:1.5;color:rgba(17,17,17,.78)}
+.taste-card button{background:#171717;color:#ffffff;font-weight:600;padding:10px 16px;border-radius:999px;font-size:13.5px;width:100%}
+/* ---------- main thread ---------- */
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+#topbar{display:none;align-items:center;gap:10px;padding:13px 16px}
+#thread{flex:1;overflow-y:auto;padding:34px 44px 26px;scroll-behavior:smooth}
+.thread-inner{max-width:1020px;margin:0 auto}
+#threadTitle{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:clamp(30px,4vw,44px);
+ letter-spacing:-.02em;margin:0 0 26px;line-height:1.12}
+#chat{display:flex;flex-direction:column;gap:16px}
+#idle{display:flex;flex-direction:column;gap:16px}
+.msg{max-width:72%;padding:13px 17px;border-radius:20px;line-height:1.55;font-size:15.5px;animation:msgin .32s var(--ease) both;white-space:pre-wrap}
+@keyframes msgin{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.msg.user{align-self:flex-end;background:#171717;color:#FFFFFF;border-bottom-right-radius:6px;box-shadow:var(--shadow-sm);position:relative;margin-right:46px}
+.msg.user::after{content:"R";position:absolute;right:-46px;bottom:0;width:34px;height:34px;border-radius:50%;
+ background:var(--yellow);color:#111111;display:grid;place-items:center;font-weight:700;font-size:14px}
+.msg.genie{align-self:flex-start;background:#F1F1F1;color:#171717;border:1px solid #E5E5E5;border-bottom-left-radius:6px;box-shadow:var(--shadow-sm);position:relative;margin-left:46px}
+.msg.genie::before{content:"";position:absolute;left:-46px;bottom:0;width:34px;height:34px;border-radius:50%;border:1px solid #E5E5E5;background:#fff url("logo-128.webp") center/cover no-repeat}
+.status{align-self:flex-start;color:var(--muted);font-size:14px;display:flex;gap:9px;align-items:center;animation:msgin .3s var(--ease) both}
+.status .pulse{width:9px;height:9px;border-radius:99px;background:var(--gold);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.5);opacity:.55}}
+/* ---------- food cards row ---------- */
+.suggest,.showcase-row{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-self:stretch}
+.foodcard{position:relative;border-radius:24px;overflow:hidden;min-height:380px;display:flex;flex-direction:column;
+ justify-content:flex-end;color:#fff;box-shadow:var(--shadow);animation:cardin .45s var(--ease) both;text-align:left}
+@keyframes cardin{from{opacity:0;transform:translateY(18px) scale(.985)}}
+.foodcard:hover{transform:translateY(-4px)}
+.foodcard{transition:transform .25s var(--ease),box-shadow .25s}
+.foodcard .art{position:absolute;inset:0}
+.foodcard .art img{width:100%;height:100%;object-fit:cover;display:block}
+.foodcard .art .plate{position:absolute;inset:0;display:grid;place-items:center}
+.foodcard .plate .disc{width:190px;height:190px;border-radius:50%;
+ background:radial-gradient(circle at 38% 32%,#FFFFFF,#F0F0F0 58%,#E2E2E2);color:#171717;
+ box-shadow:0 24px 40px rgba(0,0,0,.18),inset 0 0 0 10px rgba(255,255,255,.65);display:grid;place-items:center;position:relative}
+.foodcard .plate .ring{position:absolute;inset:22px;border-radius:50%;border:2px dashed rgba(255,212,0,.75)}
+.foodcard .plate .initial{font-family:Fraunces,Georgia,serif;font-size:92px;font-weight:700;line-height:1}
+.foodcard .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.18),transparent 34%,transparent 52%,rgba(0,0,0,.82))}
+.foodcard .specs{position:absolute;top:14px;left:14px;right:14px;display:flex;flex-wrap:wrap;gap:6px;z-index:2}
+.spec{background:rgba(0,0,0,.55);backdrop-filter:blur(6px);color:#ffffff;border-radius:999px;
+ padding:5px 10px;font-size:12px;font-weight:600}
+.spec.safe{background:var(--yellow);color:#111111}
+.foodcard .meta{position:relative;z-index:2;padding:18px}
+.foodcard .dishname{font-family:Fraunces,Georgia,serif;font-size:25px;line-height:1.12;letter-spacing:-.01em;text-shadow:0 2px 14px rgba(0,0,0,.4)}
+.foodcard .from{font-size:13px;color:rgba(255,255,255,.92);margin-top:4px}
+.foodcard .foot{display:flex;align-items:center;gap:12px;margin-top:14px}
+.foodcard .price{margin-left:auto;font-size:15px;font-weight:600;color:rgba(255,255,255,.95)}
+.foodcard .price b{font-family:Fraunces,Georgia,serif;font-size:24px;color:var(--yellow)}
+.orderbtn{background:var(--yellow);color:#111111;font-weight:700;padding:11px 19px;border-radius:999px;font-size:14.5px;box-shadow:0 10px 22px rgba(0,0,0,.3)}
+.orderbtn:hover{background:#ffe14d}
+/* ---------- review / payment / tracking ---------- */
+.card{align-self:stretch;background:var(--card);border:1px solid var(--line);border-radius:24px;
+ padding:24px 26px;box-shadow:var(--shadow);animation:cardin .4s var(--ease) both}
+.card h3{font-family:Fraunces,Georgia,serif;font-size:25px;margin:0 0 4px;letter-spacing:-.015em}
+.card .muted{color:var(--muted);font-size:14px}
+.lineitem{display:flex;justify-content:space-between;gap:14px;padding:11px 0;border-bottom:1px dashed var(--line);font-size:15px}
+.lineitem .nm{font-weight:600}.lineitem .dt{color:var(--muted);font-size:13px}
+.totalrow{display:flex;justify-content:space-between;align-items:baseline;padding-top:14px}
+.totalrow .amt{font-family:Fraunces,Georgia,serif;font-size:30px;font-weight:700}
+.budgetline{margin-top:8px;background:rgba(255,212,0,.30);color:#171717;border-radius:12px;padding:10px 13px;font-size:14px;font-weight:600}
+.paygrid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:18px}
+.payopt{border:2px solid var(--line);border-radius:18px;padding:18px;text-align:left;background:#F7F7F7;color:#171717;
+ transition:border-color .15s,transform .12s var(--ease),box-shadow .15s}
+.payopt:hover{border-color:var(--yellow);box-shadow:var(--shadow-sm)}
+.payopt .t{font-weight:700;font-size:16.5px;display:flex;gap:9px;align-items:center}
+.payopt .d{color:var(--muted);font-size:13.5px;margin-top:5px;line-height:1.45}
+.steps{display:flex;margin-top:18px}
+.step{flex:1;text-align:center;position:relative;font-size:12.5px;color:var(--muted);font-weight:600;padding-top:26px}
+.step::before{content:"";position:absolute;top:7px;left:50%;transform:translateX(-50%);width:15px;height:15px;
+ border-radius:99px;background:#D9D9D9;border:3px solid var(--bg);z-index:1;transition:background .3s}
+.step::after{content:"";position:absolute;top:13px;left:-50%;width:100%;height:3px;background:#D9D9D9}
+.step:first-child::after{display:none}
+.step.done{color:#171717}.step.done::before{background:var(--green)}.step.done::after{background:var(--green)}
+.step.now{color:#171717}.step.now::before{background:var(--terra);animation:pulse 1.2s infinite}
+/* ---------- composer ---------- */
+#composerWrap{padding:12px 44px 22px}
+#composer{max-width:1020px;margin:0 auto;background:var(--white);color:#111111;border-radius:26px;padding:16px 16px 12px 22px;
+ box-shadow:var(--shadow);border:1px solid #E5E5E5}
+#composer:focus-within{border-color:var(--yellow)}
+#input{width:100%;border:0;outline:0;resize:none;font:inherit;font-size:16.5px;background:none;color:#111111;
+ max-height:110px;line-height:1.4;padding:2px 0 10px}
+#input::placeholder{color:#999999}
+.composer-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cchip{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;background:#F1F1F1;color:#111111;
+ font-weight:600;font-size:13px;color:#111111}
+.cchip:hover,.cchip:active{background:var(--yellow);color:#111111}
+.iconbtn{width:42px;height:42px;border-radius:99px;display:grid;place-items:center;flex:none;background:#F1F1F1;color:#111111}
+.iconbtn:hover{background:var(--yellow)}
+#send{background:#171717;color:var(--yellow)}
+#send:disabled{opacity:.45;cursor:default}
+.spacer{flex:1}
+.hint{max-width:1020px;margin:10px auto 0;text-align:center;color:var(--muted);font-size:12.5px}
+/* ---------- drawer + modals ---------- */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.48);backdrop-filter:blur(3px);z-index:40;
+ opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(400px,92vw);background:#FFFFFF;border-left:1px solid var(--line);z-index:50;
+ transform:translateX(105%);transition:transform .32s var(--ease);box-shadow:var(--shadow);padding:24px;overflow:auto}
+.drawer.open{transform:none}
+.drawer h3,.modal-card h3{font-family:Fraunces,Georgia,serif;font-size:26px;margin:0 0 6px}
+.modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:18px;pointer-events:none}
+.modal-card{position:relative;z-index:2;background:#FFFFFF;border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow);
+ width:min(480px,100%);max-height:88vh;overflow:auto;padding:28px;opacity:0;transform:translateY(16px) scale(.98);
+ transition:opacity .28s var(--ease),transform .28s var(--ease);pointer-events:none}
+.modal.open{pointer-events:auto}
+.modal.open .modal-card{opacity:1;transform:none;pointer-events:auto}
+.closebtn{float:right;width:36px;height:36px;border-radius:99px;background:#EFEFEF;color:#171717;display:grid;place-items:center;font-size:17px}
+.field{margin:15px 0}.field label{display:block;font-size:13px;font-weight:700;margin-bottom:7px;color:var(--muted);
+ text-transform:uppercase;letter-spacing:.07em}
+.field input,.field select{width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:13px;
+ font:inherit;background:#FFFFFF;color:#171717}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{padding:9px 14px;border-radius:999px;border:1.5px solid var(--line);background:#F7F7F7;color:#171717;font-weight:600;font-size:13.5px}
+.seg button.on{background:var(--yellow);color:#111111;border-color:var(--yellow)}
+.bigbtn{width:100%;background:var(--yellow);color:#111111;font-weight:700;padding:15px;border-radius:999px;font-size:16px;margin-top:16px}
+.bigbtn.green{background:var(--yellow);color:#111111}
+.ghostbtn{width:100%;padding:12px;border-radius:999px;font-weight:600;color:var(--muted)}
+.pillbtn{display:inline-flex;align-items:center;gap:7px;padding:10px 15px;border:1.5px solid var(--line);
+ border-radius:999px;background:#FFFFFF;color:#171717;font-weight:600;font-size:13.5px;justify-content:center}
+.qrbox{text-align:center}
+.qrframe{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px;box-shadow:var(--shadow-sm)}
+.qrframe canvas{display:block}
+.demo-tag{display:inline-block;background:var(--yellow);color:#111111;font-weight:700;font-size:12.5px;
+ padding:5px 11px;border-radius:999px;margin-bottom:12px}
+.toast{position:fixed;left:50%;bottom:130px;transform:translate(-50%,16px);background:var(--yellow);color:#111111;
+ padding:12px 19px;border-radius:999px;font-size:14.5px;font-weight:600;z-index:70;opacity:0;pointer-events:none;
+ transition:all .3s var(--ease);box-shadow:var(--shadow);max-width:90vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.qty{display:inline-flex;align-items:center;gap:11px}
+.qty button{width:30px;height:30px;border-radius:99px;background:#EFEFEF;color:#171717;font-weight:700;font-size:16px}
+.groupbanner{background:#FFF8D6;border:1px solid var(--yellow);color:#171717;border-radius:16px;padding:14px 17px;font-size:14.5px;line-height:1.5}
+@media(max-width:980px){.suggest,.showcase-row{grid-template-columns:repeat(2,1fr)}.foodcard{min-height:330px}}
+@media(max-width:760px){
+ #rail{display:none}
+ #topbar{display:flex}
+ #thread{padding:18px 16px 18px}
+ #composerWrap{padding:10px 12px 16px}
+ .suggest,.showcase-row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;margin:0 -16px;padding-left:16px;padding-right:16px}
+ .foodcard{flex:0 0 78%;scroll-snap-align:start;min-height:360px}
+ .msg{max-width:86%}
+ .paygrid{grid-template-columns:1fr}
+ .hint{display:none}
+ #topbar .wordmark{font-size:18px;white-space:nowrap;line-height:1.25;padding-bottom:2px}
+ #topbar .pillbtn{white-space:nowrap;padding:9px 13px;font-size:13px}
+ #topbar .logo-mark{width:30px;height:30px;font-size:16px;flex:none}
+}
+
+/* ---------- dynamic adaptive responses ---------- */
+.msg.genie{white-space:normal}
+.rich h4{font-family:Fraunces,Georgia,serif;font-size:19px;margin:2px 0 8px}
+.rich p{margin:0 0 8px}.rich p:last-child{margin:0}
+.rich ul,.rich ol{margin:6px 0 8px;padding-left:20px}.rich li{margin:3px 0}
+.rich code{background:#171717;color:var(--yellow);padding:1px 6px;border-radius:6px;font-size:13px}
+.gallery-wrap{align-self:stretch;position:relative}
+.gallery{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 12px;scrollbar-width:none}
+.gallery::-webkit-scrollbar{display:none}
+.gallery .foodcard{flex:0 0 min(340px,82%);scroll-snap-align:start;min-height:380px}
+.gal-nav{display:flex;align-items:center;gap:10px;margin-top:2px}
+.gal-btn{width:38px;height:38px;border-radius:99px;background:#171717;color:var(--yellow);font-size:18px;display:grid;place-items:center}
+.gal-dots{display:flex;gap:6px;margin:0 auto}
+.gal-dots i{width:8px;height:8px;border-radius:99px;background:#D9D9D9;transition:all .25s}
+.gal-dots i.on{background:#171717;width:22px}
+.followchips{display:flex;flex-wrap:wrap;gap:8px;align-self:flex-start;animation:msgin .35s var(--ease) both}
+.fchip{padding:9px 14px;border-radius:999px;border:1.5px solid #171717;background:#fff;font-weight:600;font-size:13.5px}
+.fchip:hover{background:var(--yellow)}
+.widget{align-self:stretch;background:#fff;border:1px solid var(--line);border-radius:22px;padding:18px 20px;box-shadow:var(--shadow-sm);animation:cardin .4s var(--ease) both}
+.widget h4{font-family:Fraunces,Georgia,serif;font-size:20px;margin:0 0 4px}
+.widget .row{display:flex;align-items:center;gap:14px;margin-top:12px}
+.widget label{font-size:13px;font-weight:700;color:var(--muted);width:92px;flex:none;text-transform:uppercase;letter-spacing:.05em}
+.widget output{font-weight:700;min-width:74px;text-align:right}
+.widget input[type=range]{flex:1;accent-color:#171717;height:28px}
+.widget .remain{margin-top:12px;background:rgba(255,212,0,.3);border-radius:12px;padding:10px 13px;font-size:14px;font-weight:600}
+.compare-wrap{overflow-x:auto;margin-top:14px;border:1px solid var(--line);border-radius:16px}
+table.compare{border-collapse:collapse;width:100%;font-size:14px;min-width:560px}
+table.compare th,table.compare td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line)}
+table.compare th{background:#F7F7F7;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
+.besttag{background:#171717;color:var(--yellow);font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:7px}
+.walksteps{display:flex;gap:8px;margin:14px 0 4px}
+.walkstep{flex:1;text-align:center;font-size:12.5px;font-weight:700;color:var(--muted);padding:9px 4px;border-radius:12px;background:#F7F7F7}
+.walkstep.on{background:var(--yellow);color:#111}
+.checklist{margin-top:16px;display:flex;flex-direction:column;gap:9px}
+.check{display:flex;gap:11px;align-items:center;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;cursor:pointer;font-size:14.5px;font-weight:600;background:#fff;text-align:left;width:100%}
+.check .box{width:24px;height:24px;border-radius:8px;border:2px solid #171717;display:grid;place-items:center;flex:none;color:transparent;font-weight:800}
+.check.done .box{background:var(--yellow);color:#111}
+.check.done{border-color:var(--yellow)}
+.payopt:disabled{opacity:.45;cursor:not-allowed}
+.timeline{margin-top:16px;position:relative;padding-left:26px}
+.timeline::before{content:"";position:absolute;left:8px;top:8px;bottom:8px;width:3px;background:#E5E5E5;border-radius:3px}
+.tl-item{position:relative;padding:0 0 18px}
+.tl-item::before{content:"";position:absolute;left:-26px;top:3px;width:15px;height:15px;border-radius:99px;background:#D9D9D9;border:3px solid #fff;z-index:1}
+.tl-item.done::before{background:#171717}
+.tl-item.now::before{background:var(--yellow);box-shadow:0 0 0 3px #171717;animation:pulse 1.2s infinite}
+.tl-item b{display:block;font-size:15px}.tl-item span{color:var(--muted);font-size:13px}
+@media(max-width:760px){.gallery .foodcard{flex-basis:80%}.widget .row{flex-wrap:wrap}.widget label{width:auto}}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+</style></head><body>
+<aside id="rail">
+ <div class="logo-card">
+  <div class="logo-row"><div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div><div class="wordmark">Twiggy <em>Genie</em></div></div>
+  <div class="logo-sub">Order food by just saying it</div>
+  <button class="newbtn" id="newOrderBtn" type="button">+&nbsp; New order</button>
+ </div>
+ <nav class="rail-card">
+  <button class="navitem" id="navExplore" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Explore tastes</button>
+  <button class="navitem" id="navOrders" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>My orders<span class="count" id="cartCount">0</span></button>
+  <button class="navitem" id="navGroup" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19M16 5.4a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.6.7 2.5 2 2.8 4.1"/></svg>Group order</button>
+  <button class="navitem" id="navTaste" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>My taste</button>
+ </nav>
+ <div class="rail-card">
+  <h4>Recent cravings</h4>
+  <div id="recentList"></div>
+ </div>
+ <div class="taste-card">
+  <h4>My taste</h4>
+  <p id="tasteLine">Vegetarian · no peanuts<br>₹500 budget · Delhi</p>
+  <button id="tasteEdit" type="button">Edit my taste</button>
+ </div>
+</aside>
+<main>
+ <div id="topbar">
+  <div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div><div class="wordmark">Twiggy <em>Genie</em></div><div class="spacer"></div>
+  <button class="pillbtn" id="mTaste" type="button">My taste</button>
+  <button class="pillbtn" id="mPlate" type="button">My plate</button>
+ </div>
+ <div id="thread"><div class="thread-inner">
+  <h1 id="threadTitle">What are you craving tonight?</h1>
+  <section id="idle">
+   <div class="msg genie">Tell me the dish, your budget, or your calories. I will find food that fits you — you say “order it”, pay by QR or cash when it arrives.</div>
+   <div id="showcase" class="showcase-row"></div>
+  </section>
+  <section id="chat" aria-live="polite"></section>
+ </div></div>
+ <div id="composerWrap">
+  <form id="composer">
+   <textarea id="input" rows="1" placeholder="Ask Genie anything…" autocomplete="off"></textarea>
+   <div class="composer-row">
+    <span id="chips" style="display:contents"></span>
+    <div class="spacer"></div>
+    <button class="iconbtn" id="voiceBtn" type="button" aria-label="Speak your order">
+     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+    </button>
+    <button class="iconbtn" id="send" type="submit" aria-label="Send">
+     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+   </div>
+  </form>
+  <div class="hint">Genie checks your diet, allergies and budget before anything reaches your plate.</div>
+ </div>
+</main>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Your plate"></aside>
+<div class="modal" id="prefModal"><div class="modal-card" id="prefCard"></div></div>
+<div class="modal" id="qrModal"><div class="modal-card qrbox" id="qrCard"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const state={token:localStorage.getItem('twiggy_token')||null,
+ profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'veg',allergens:['peanut'],city:'Delhi',budget:500},
+ cart:null,preview:null,previewFromChat:false,lastSuggestions:[],busy:false,
+ group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false};
+const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
+ Biryani:['#F4F4F4','#171717'],Chinese:['#F1F1F1','#171717'],Desserts:['#FAFAFA','#171717'],Continental:['#F1F1F1','#171717'],
+ 'Street Food':['#F7F7F7','#171717'],Healthy:['#EFEFEF','#171717'],Mughlai:['#F4F4F4','#171717'],default:['#F1F1F1','#171717']};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'₹'+Number(n||0).toLocaleString('en-IN');
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),3400);}
+function humanReason(r){if(!r)return'Not for you';
+ return String(r).replace(/guardrail/gi,'safety').replace(/checkout/gi,'order')
+  .replace(/confirmation[_ ]?id/gi,'review').replace(/\bMCP\b/g,'Genie');}
+function cleanReply(t){return humanReason(t||'').replace(/\btool call(s)?\b/gi,'step');}
+async function api(path,opts={}){
+ const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',
+  ...(state.token?{Authorization:'Bearer '+state.token}:{}),...(opts.headers||{})}});
+ let out={};try{out=await r.json();}catch(e){}
+ if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:'Something went wrong. Try again.');
+ return out;
+}
+async function ensureToken(){
+ if(state.token){try{const p=await api('/api/profile');if(p&&p.diet){state.profile={diet:p.diet,allergens:p.allergens||[],city:p.city||'Delhi',budget:p.budget||500};}return;}catch(e){state.token=null;}}
+ const out=await api('/api/eval/token',{method:'POST',body:JSON.stringify(state.profile)});
+ state.token=out.token;localStorage.setItem('twiggy_token',state.token);
+}
+function safeText(){
+ const a=state.profile.allergens||[];
+ const diet={veg:'vegetarian',jain:'Jain',eggetarian:'eggetarian',nonveg:'non-veg'}[state.profile.diet]||state.profile.diet;
+ return `Safe for you · ${diet}${a.length?' · no '+a.join(', '):''} · under ${money(state.profile.budget)}`;
+}
+function refreshHeader(){
+ const diet={veg:'Vegetarian',jain:'Jain',eggetarian:'Eggetarian',nonveg:'Non-veg'}[state.profile.diet]||state.profile.diet;
+ const a=state.profile.allergens||[];
+ $('#tasteLine').innerHTML=esc(diet)+(a.length?' · no '+esc(a.join(', ')):'')+'<br>'+money(state.profile.budget)+' budget · '+esc(state.profile.city);
+ const n=(state.cart?.items||[]).reduce((s,i)=>s+i.qty,0);const c=$('#cartCount');
+ if(c&&c.textContent!=String(n))c.textContent=n;}
+/* ---------- banners ---------- */
+function artFor(dish){const c=CUISINE_ART[dish.cuisine]||CUISINE_ART.default;
+ return `background:linear-gradient(140deg,${c[0]},${c[1]})`;}
+const FOOD_IMG=[[/paneer/,'food/small/paneer-butter-masala.webp'],[/biryani/,'food/small/hyderabadi-biryani.webp'],
+ [/dosa/,'food/small/masala-dosa.webp'],[/pav bhaji/,'food/small/pav-bhaji.webp'],[/dal makhani/,'food/small/dal-makhani.webp'],
+ [/chole/,'food/small/chole-bhature.webp'],[/thali/,'food/small/veg-thali.webp'],
+ [/paratha/,'food/small/aloo-paratha.webp']];
+function imgFor(d){const n=(d.name||'').toLowerCase();
+ for(const[re,src]of FOOD_IMG)if(re.test(n))return src;return null;}
+function bannerHTML(d,idx=0){
+ const veg=d.veg_type==='veg'?'Veg':d.veg_type==='eggetarian'?'Egg':'Non-veg';
+ const a=state.profile.allergens||[];
+ const img=imgFor(d);
+ const art=img?`<img src="${img}" alt="${esc(d.name)}" loading="lazy">`
+  :`<div class="plate" style="${artFor(d)};position:absolute;inset:0"><div class="disc"><div class="ring"></div>
+    <div class="initial" style="color:${(CUISINE_ART[d.cuisine]||CUISINE_ART.default)[1]}">${esc((d.name||'F').trim()[0])}</div></div></div>`;
+ return `<article class="foodcard" style="animation-delay:${idx*70}ms">
+  <div class="art">${art}</div><div class="shade"></div>
+  <div class="specs"><span class="spec safe">Safe for you${a.length?' · no '+esc(a[0]):''}</span>
+   <span class="spec">${d.calories_kcal??'—'} kcal</span><span class="spec">${d.protein_g??'—'}g protein</span>
+   ${d.rating?`<span class="spec">★ ${Number(d.rating).toFixed(1)}</span>`:''}
+   ${d.eta_min?`<span class="spec">${d.eta_min} min</span>`:''}
+   <span class="spec">${veg}${d.jain_friendly?' · Jain friendly':''}</span></div>
+  <div class="meta">
+   <div class="dishname">${esc(d.name)}</div>
+   <div class="from">${esc(d.restaurant_name||'')} · ${esc(state.profile.city)}</div>
+   <div class="foot"><button class="orderbtn" type="button" data-order="${esc(d.id)}">Order it</button>
+    <div class="price">from <b>${money(d.price)}</b></div></div>
+  </div></article>`;
+}
+function flatten(res){
+ const out=[],seen=new Set();
+ for(const r of res.restaurants||[])for(const d of r.recommended_dishes||[]){
+  if(seen.has(d.id))continue;seen.add(d.id);
+  out.push({...d,restaurant_name:r.name,cuisine:r.cuisine,rating:d.rating??r.rating,eta_min:d.eta_min??r.eta_min});}
+ return out;
+}
+async function fetchDishes({query='',limit=10}={}){
+ await ensureToken();
+ const q=new URLSearchParams({query,limit:String(limit),city:state.profile.city});
+ return flatten(await api('/api/restaurants?'+q));
+}
+let showcase=[],showIdx=0,showTimer=null;
+function renderShowcase(){
+ const box=$('#showcase');if(!showcase.length){box.innerHTML='<div class="msg genie">Finding tasty things near you…</div>';return;}
+ const picks=[0,1,2].map(i=>showcase[(showIdx+i)%showcase.length]);
+ box.innerHTML=picks.map((d,i)=>bannerHTML(d,i)).join('');bindOrderButtons(box);
+}
+function restartShow(){clearInterval(showTimer);
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ showTimer=setInterval(()=>{if(!state.started&&showcase.length>3){showIdx=(showIdx+3)%showcase.length;renderShowcase();}},5200);}
+const CHIPS=[['Under ₹300','Paneer Butter Masala under ₹300'],['Low calorie','Something under 500 calories'],
+ ['High protein','High protein dinner'],['Jain','Jain and light'],['+','__prefs__']];
+function renderChips(){$('#chips').innerHTML=CHIPS.map(([l])=>`<button class="cchip" type="button">${esc(l)}</button>`).join('');
+ document.querySelectorAll('.cchip').forEach((b,i)=>b.onclick=()=>{
+  const prompt=CHIPS[i][1];if(prompt==='__prefs__'){openPrefs();return;}handleUserText(prompt);});}
+const RECENT=['Paneer butter masala under ₹300','Something Jain and light for dinner','High protein, low calorie','Pav bhaji under ₹200','Chole bhature near me'];
+function renderRecent(){$('#recentList').innerHTML=RECENT.map(c=>`<button class="recent" type="button" title="${esc(c)}">${esc(c)}</button>`).join('');
+ document.querySelectorAll('.recent').forEach(b=>b.onclick=()=>handleUserText(b.textContent));}
+/* ---------- chat ---------- */
+function startChat(){if(state.started)return;state.started=true;$('#idle').style.display='none';clearInterval(showTimer);}
+function addMsg(cls,text){startChat();const d=document.createElement('div');d.className='msg '+cls;
+ if(cls==='genie')d.innerHTML=markdownLite(text);else d.textContent=text;$('#chat').appendChild(d);scrollEnd();return d;}
+function addHTML(html){startChat();const d=document.createElement('div');d.innerHTML=html;
+ const el=d.firstElementChild;$('#chat').appendChild(el);scrollEnd();return el;}
+function scrollEnd(){const t=$('#thread');requestAnimationFrame(()=>t.scrollTo({top:t.scrollHeight,behavior:'smooth'}));}
+let statusEl=null;
+function setStatus(t){startChat();if(!statusEl){statusEl=document.createElement('div');statusEl.className='status';
+ statusEl.innerHTML='<span class="pulse"></span><span></span>';$('#chat').appendChild(statusEl);}
+ statusEl.lastElementChild.textContent=t;scrollEnd();}
+function clearStatus(){statusEl?.remove();statusEl=null;}
+const TOOL_WORDS={search_restaurants:'Looking for places near you…',get_menu:'Reading the menu…',
+ add_to_cart:'Checking it is safe for you, then adding it…',view_cart:'Looking at your plate…',
+ preview_order:'Adding it up for your review…',order_status:'Checking where your food is…'};
+
+function markdownLite(text){
+ const lines=cleanReply(text).split(/\n+/);let html='',inList=false;
+ const inline=t=>esc(t).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');
+ for(const raw of lines){const l=raw.trim();if(!l)continue;
+  if(/^#{1,3}\s/.test(l)){if(inList){html+='</ul>';inList=false;}html+='<h4>'+inline(l.replace(/^#{1,3}\s/,''))+'</h4>';}
+  else if(/^[-•]\s/.test(l)){if(!inList){html+='<ul>';inList=true;}html+='<li>'+inline(l.replace(/^[-•]\s/,''))+'</li>';}
+  else{if(inList){html+='</ul>';inList=false;}html+='<p>'+inline(l)+'</p>';}}
+ if(inList)html+='</ul>';return '<div class="rich">'+html+'</div>';
+}
+function followChips(items){
+ const el=addHTML('<div class="followchips">'+items.map(([l])=>`<button class="fchip" type="button">${esc(l)}</button>`).join('')+'</div>');
+ el.querySelectorAll('.fchip').forEach((b,i)=>b.onclick=()=>{el.remove();items[i][1]();});
+ return el;
+}
+function compareTable(dishes){
+ const best=dishes.reduce((a,d)=>((d.protein_g||0)/Math.max(1,d.price)>(a.protein_g||0)/Math.max(1,a.price)?d:a),dishes[0]);
+ const row=d=>`<tr class="${d===best?'best':''}"><td><b>${esc(d.name)}</b>${d===best?'<span class="besttag">Best value</span>':''}<br><span style="color:var(--muted)">${esc(d.restaurant_name||'')}</span></td>
+  <td>${money(d.price)}</td><td>${d.calories_kcal??'—'} kcal</td><td>${d.protein_g??'—'}g</td>
+  <td>${d.rating?'★ '+Number(d.rating).toFixed(1):'—'}</td><td>${d.eta_min?d.eta_min+' min':'—'}</td>
+  <td>${d.jain_friendly?'Jain friendly':'Safe for you'}</td>
+  <td><button class="orderbtn" type="button" data-order="${esc(d.id)}" style="padding:8px 14px">Order it</button></td></tr>`;
+ return `<div class="compare-wrap"><table class="compare"><thead><tr><th>Dish</th><th>Price</th><th>Calories</th><th>Protein</th><th>Rating</th><th>Time</th><th>Fits you</th><th></th></tr></thead>
+  <tbody>${dishes.map(row).join('')}</tbody></table></div>`;
+}
+function budgetWidget(dishes,ask){
+ const el=addHTML(`<div class="widget"><h4>Play with your budget</h4>
+  <div class="muted" style="color:var(--muted);font-size:13.5px">Slide and the tasty options above update live.</div>
+  <div class="row"><label>Budget</label><input type="range" min="100" max="1000" step="50" value="${ask.budget||state.profile.budget}" data-w="budget"><output>${money(ask.budget||state.profile.budget)}</output></div>
+  <div class="row"><label>Max calories</label><input type="range" min="200" max="1000" step="50" value="${ask.kcal||800}" data-w="kcal"><output>${ask.kcal||800} kcal</output></div>
+  <div class="remain"></div></div>`);
+ const update=()=>{
+  const b=+el.querySelector('[data-w=budget]').value,k=+el.querySelector('[data-w=kcal]').value;
+  el.querySelectorAll('output')[0].textContent=money(b);
+  el.querySelectorAll('output')[1].textContent=k+' kcal';
+  const fit=dishes.filter(d=>d.price<=b&&(!d.calories_kcal||d.calories_kcal<=k));
+  const gal=document.querySelector('.gallery:last-of-type')||document.querySelector('.gallery');
+  if(gal){gal.innerHTML=(fit.length?fit:dishes).map((d,i)=>bannerHTML(d,i)).join('');bindOrderButtons(gal);
+   const dots=gal.parentElement.querySelector('.gal-dots');
+   if(dots)dots.innerHTML=(fit.length?fit:dishes).map((_,i)=>`<i class="${i===0?'on':''}"></i>`).join('');}
+  const first=fit[0];
+  el.querySelector('.remain').textContent=fit.length
+   ?`${fit.length} option${fit.length>1?'s':''} fit. Order ${first.name} (${money(first.price)}) and ${money(b-first.price)} stays in your pocket.`
+   :`Nothing fits ${money(b)} and ${k} kcal together — slide a little more.`;
+ };
+ el.querySelectorAll('input[type=range]').forEach(r=>r.addEventListener('input',update));
+ update();return el;
+}
+function parseAsk(text){
+ const t=text.toLowerCase();
+ const budget=(t.match(/(?:budget(?: of)?|₹|rs\.?)\s*(\d{2,5})(?!\d)/)||t.match(/(?:under|below|within)\s+₹?\s*(\d{2,5})(?!\d)(?!\s*(?:kcal|calories|calorie|cal)\b)/)||[])[1];
+ const kcal=(t.match(/(\d{2,4})\s*(?:kcal|calories|calorie|cal)\b/)||[])[1];
+ const known=['paneer butter masala','pav bhaji','chole bhature','dal makhani','veg thali','hakka noodles','aloo paratha','millet khichdi','paneer tikka salad','quinoa salad','biryani','paneer','dosa','salad','dal','chole','paratha','brownie','roll','thali','noodles','khichdi','chaat','idli','vada','manchurian','rasmalai','gulab jamun','pani puri','bhel puri','jeera rice'];
+ const dish=known.find(k=>t.includes(k));
+ return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein:/protein/.test(t),
+  jain:/jain/.test(t),query:dish||(/light/.test(t)?'salad':'')};
+}
+async function suggestFor(text){
+ const ask=parseAsk(text);setStatus('Looking for places near you…');
+ let dishes=await fetchDishes({query:ask.query,limit:12});
+ let unavailable=false;
+ if(ask.query){const m=dishes.filter(d=>d.name.toLowerCase().includes(ask.query));
+  if(m.length)dishes=m;else unavailable=true;}
+ if(ask.budget)dishes=dishes.filter(d=>d.price<=ask.budget);
+ if(ask.kcal)dishes=dishes.filter(d=>d.calories_kcal<=ask.kcal);
+ if(ask.jain)dishes=dishes.filter(d=>d.jain_friendly);
+ if(ask.protein)dishes.sort((a,b)=>(b.protein_g||0)-(a.protein_g||0));
+ else dishes.sort((a,b)=>(b.rating||0)-(a.rating||0));
+ let note='';
+ if(unavailable||(!dishes.length&&ask.query)){
+  dishes=(await fetchDishes({query:'',limit:12}))
+   .filter(d=>(!ask.budget||d.price<=ask.budget)&&(!ask.kcal||d.calories_kcal<=ask.kcal)
+    &&(!ask.jain||d.jain_friendly));
+  if(ask.protein)dishes.sort((a,b)=>(b.protein_g||0)-(a.protein_g||0));
+  else dishes.sort((a,b)=>(b.rating||0)-(a.rating||0));
+  dishes=dishes.slice(0,3);
+  note='I couldn’t find that near you on Twiggy yet — closest tasty things I found: ';}
+ const seenB=new Set();dishes=dishes.filter(d=>{const k=d.name.split(' (')[0]+'|'+d.restaurant_name;if(seenB.has(k))return false;seenB.add(k);return true;});
+ dishes=dishes.slice(0,6);state.lastSuggestions=dishes;clearStatus();
+ if(!dishes.length){addMsg('genie','Nothing fits that exactly near you right now. Try a little more budget, or tell me another dish.');return;}
+ if(note)addMsg('genie',note);
+ const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
+ if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push('high in protein');
+ if(ask.jain)bits.push('Jain friendly');
+ addMsg('genie',`Found ${dishes.length} tasty ${dishes.length===1?'option':'options'}${bits.length?' '+bits.join(', '):''} — all safe for you. Tap Order it, or just say “order it”.`);
+ const wrap=addHTML(`<div class="gallery-wrap"><div class="gallery">${dishes.map((d,i)=>bannerHTML(d,i)).join('')}</div>
+  <div class="gal-nav"><button class="gal-btn" data-gal="-1" aria-label="Previous dishes">‹</button>
+  <div class="gal-dots">${dishes.map((_,i)=>`<i class="${i===0?'on':''}"></i>`).join('')}</div>
+  <button class="gal-btn" data-gal="1" aria-label="More dishes">›</button></div></div>`);
+ bindOrderButtons(wrap);
+ const gal=wrap.querySelector('.gallery');
+ wrap.querySelectorAll('[data-gal]').forEach(b=>b.onclick=()=>gal.scrollBy({left:+b.dataset.gal*356,behavior:'smooth'}));
+ gal.addEventListener('scroll',()=>{const i=Math.round(gal.scrollLeft/356);
+  wrap.querySelectorAll('.gal-dots i').forEach((d,j)=>d.classList.toggle('on',j===i));},{passive:true});
+ budgetWidget(dishes,ask);
+ followChips([
+  ['Compare these',()=>{const c=addHTML('<div class="card"><h3>Side by side</h3><div class="muted">Best value = most protein for your rupees.</div>'+compareTable(state.lastSuggestions)+'</div>');bindOrderButtons(c);
+    followChips([['Order the first one',()=>orderDish(state.lastSuggestions[0])],['Cheaper options',()=>handleUserText('Something tasty under ₹200')],['More protein',()=>handleUserText('High protein dinner')]]);}],
+  ['Cheaper options',()=>handleUserText('Something tasty under ₹200')],
+  ['More protein',()=>handleUserText('High protein dinner')],
+  ['Something Jain',()=>handleUserText('Jain and light')],
+  ['Order the first one',()=>orderDish(state.lastSuggestions[0])]]);
 }
 async function streamChat(message){
-  await ensureToken();
-  const r=await fetch('/api/genie/chat/stream',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({message})});
-  if(!r.ok || !r.body)throw new Error('Chat unavailable');
-  const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='',finished=false;
-  try{
-    while(true){
-      const {value,done}=await reader.read();if(done)break;
-      buffer+=decoder.decode(value,{stream:true});
-      let end;
-      while((end=buffer.indexOf('\n\n'))!==-1){
-        const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);
-        const type=frame.split('\n').find(l=>l.startsWith('event: '))?.slice(7);
-        const raw=frame.split('\n').find(l=>l.startsWith('data: '))?.slice(6);
-        if(!type||!raw)continue;
-        const data=JSON.parse(raw);
-        if(type==='tool')add('bot trace',data.tool+' · '+data.stage+(data.stage==='result'?(data.ok?' ✓':' — '+(data.error||'failed')):''));
-        if(type==='cart'){renderCart(data);add('bot cart','cart total ₹'+data.total+' · '+(data.items.map(i=>i.qty+'× '+i.name).join(', ')||'empty'))}
-        if(type==='error')throw new Error(data.message);
-        if(type==='final'){finished=true;return data;}
-      }
-    }
-    if(!finished)throw new Error('Connection ended. Check your cart before retrying.');
-  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ await ensureToken();setStatus('Genie is thinking…');
+ const r=await fetch('/api/genie/chat/stream',{method:'POST',
+  headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},
+  body:JSON.stringify({message})});
+ if(!r.ok||!r.body)throw new Error('Genie is unavailable right now. Your plate is safe — try again in a moment.');
+ const reader=r.body.getReader(),dec=new TextDecoder();let buf='',final=null;
+ while(true){const{value,done}=await reader.read();if(done)break;
+  buf+=dec.decode(value,{stream:true});let end;
+  while((end=buf.indexOf('\n\n'))!==-1){const frame=buf.slice(0,end);buf=buf.slice(end+2);
+   const type=frame.split('\n').find(l=>l.startsWith('event: '))?.slice(7);
+   const raw=frame.split('\n').find(l=>l.startsWith('data: '))?.slice(6);
+   if(!type||!raw)continue;const data=JSON.parse(raw);
+   if(type==='tool'&&data.stage==='start')setStatus(TOOL_WORDS[data.tool]||'Working on it…');
+   if(type==='cart'){state.cart=data;refreshHeader();}
+   if(type==='error')throw new Error(cleanReply(data.message));
+   if(type==='final')final=data;}}
+ clearStatus();return final;
 }
-function clearApproval(){if(approvalButton){approvalButton.remove();approvalButton=null;}}
-function showApproval(preview){
-  if(!preview)return;
-  add('bot cart','Review: '+preview.items.map(i=>i.qty+'× '+i.name+' (₹'+i.line_total+')').join(', ')+' · Total ₹'+preview.total);
-  const b=document.createElement('button');b.type='button';b.textContent='Approve order · ₹'+preview.total;approvalButton=b;log.appendChild(b);
-  b.onclick=async()=>{
-    if(busy)return;busy=true;clearApproval();
-    try{const out=await request('/api/genie/approve',{confirmation_id:preview.confirmation_id,approved:true});
-      add('bot',out.error?(out.message||out.error):'Order placed: '+out.order_id+' · ₹'+out.total);
-      if(out.order_id)trackOrder(out.order_id);
-      if(!out.error)add('bot cart','Cart is empty.');
-    }catch(e){add('bot',e.message);}finally{busy=false;}
-  };
+async function handleUserText(text){
+ text=(text||'').trim();if(!text||state.busy)return;
+ $('#threadTitle').textContent=text.length>42?text.slice(0,42).trim()+'…':text;
+ addMsg('user',text);
+ const t=text.toLowerCase();
+ try{
+  state.busy=true;$('#send').disabled=true;
+  if(/^(order it|order this|yes order|place (the )?order|confirm)/.test(t)&&state.lastSuggestions.length&&!state.preview){
+   state.busy=false;await orderDish(state.lastSuggestions[0]);return;}
+  const ask=parseAsk(text);
+  if(ask.query||ask.budget||ask.kcal||ask.protein||ask.jain){await suggestFor(text);return;}
+  const out=await streamChat(text);
+  if(out?.reply)addMsg('genie',cleanReply(out.reply));
+  if(out?.cart){state.cart=out.cart;refreshHeader();}
+  if(out?.preview){state.preview=out.preview;state.previewFromChat=true;showReview(out.preview);}
+  else if(out?.reply)followChips([['Something tasty under ₹300',()=>handleUserText('Paneer Butter Masala under ₹300')],['Low calorie',()=>handleUserText('Something under 500 calories')],['High protein',()=>handleUserText('High protein dinner')]]);
+ }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
+ finally{state.busy=false;$('#send').disabled=false;}
 }
-function renderCart(cart){
-  const el=document.getElementById('cartpanel');
-  if(!cart||!cart.items.length){el.textContent='Empty';return;}
-  el.innerHTML='';
-  cart.items.forEach(i=>{const d=document.createElement('div');d.textContent=i.qty+'× '+i.name+' — ₹'+i.line_total;el.appendChild(d);});
-  const t=document.createElement('div');t.innerHTML='<b>Total ₹'+cart.total+'</b>'+(cart.total_calories_kcal?' · ~'+cart.total_calories_kcal+' kcal':'');el.appendChild(t);
+/* ---------- ordering + payment ---------- */
+function bindOrderButtons(root){root.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{
+ const d=[...showcase,...state.lastSuggestions].find(x=>x.id===b.dataset.order);
+ if(d)orderDish(d);});}
+async function refreshCart(){await ensureToken();state.cart=await api('/api/cart');refreshHeader();return state.cart;}
+async function orderDish(dish){
+ if(state.busy)return;state.busy=true;
+ try{
+  await ensureToken();setStatus('Checking it is safe for you, then adding it…');
+  if(state.group){
+   const g=await api(`/api/groups/${state.group}/add?dish_id=${encodeURIComponent(dish.id)}&quantity=1`,{method:'POST'});
+   clearStatus();
+   if(g.error){addMsg('genie',humanReason(g.message||'That dish cannot join this group order.'));return;}
+   addMsg('genie',`Added ${dish.name} to the group plate. Group total is now ${money(g.total)}.`);renderGroup(g);return;}
+  let out=await api(`/api/cart/add?dish_id=${encodeURIComponent(dish.id)}&quantity=1`,{method:'POST'});
+  if(out.error==='one_restaurant_per_cart'){
+   clearStatus();
+   const el=addHTML(`<div class="card"><h3>Start a fresh plate?</h3>
+    <p class="muted">Your plate has food from another place. One place per order keeps it hot and on time.</p>
+    <div class="paygrid"><button class="payopt" id="freshYes"><span class="t">Yes, fresh plate</span><span class="d">Remove the old items and add ${esc(dish.name)}.</span></button>
+    <button class="payopt" id="freshNo"><span class="t">Keep my plate</span><span class="d">Nothing changes.</span></button></div></div>`);
+   el.querySelector('#freshNo').onclick=()=>{el.remove();};
+   el.querySelector('#freshYes').onclick=async()=>{el.remove();state.busy=false;
+    const cart=await refreshCart();
+    for(const i of cart.items)await api(`/api/cart/add?dish_id=${encodeURIComponent(i.dish_id)}&operation=remove`,{method:'POST'});
+    orderDish(dish);};
+   return;}
+  clearStatus();
+  if(out.error){addMsg('genie',humanReason(out.message||'That dish is not safe for your plate, so I did not add it.'));return;}
+  state.cart=out;refreshHeader();
+  addMsg('genie',`Added ${dish.name} from ${dish.restaurant_name||'the kitchen'}. Here is your review:`);
+  await showReviewFromCart(dish.eta_min);
+ }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
+ finally{state.busy=false;}
 }
-async function authCall(path,body){
-  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:'Auth failed');
-  token=out.token;localStorage.setItem('twiggy_token',token);
-  document.getElementById('authmsg').textContent='Signed in. Your profile guardrails are active.';
-  add('bot','Signed in — diet, allergens and budget from your profile now apply.');
+async function showReviewFromCart(eta){
+ const p=await api('/api/orders/preview',{method:'POST'});
+ if(p.error){addMsg('genie',humanReason(p.message||'Your plate needs a look before ordering.'));return;}
+ state.preview={...p,eta_min:eta};state.previewFromChat=false;showReview(state.preview);
 }
-document.getElementById('signup').onclick=async()=>{try{
-  await authCall('/api/auth/signup',{email:email.value,password:password.value,profile:{
-    diet:diet.value,city:city.value,budget:Number(budget.value||500),
-    allergens:allergens.value.split(',').map(x=>x.trim()).filter(Boolean)}});
-}catch(e){authmsg.textContent=e.message;}};
-document.getElementById('login').onclick=async()=>{try{
-  await authCall('/api/auth/login',{email:email.value,password:password.value});
-}catch(e){authmsg.textContent=e.message;}};
-if(token)document.getElementById('authmsg').textContent='Signed in (saved session).';
-async function showGroup(code){
-  await ensureToken();
-  const r=await fetch('/api/groups/'+code,{headers:{'Authorization':'Bearer '+token}});
-  const g=await r.json();
-  const el=document.getElementById('groupbox');
-  if(g.error){el.textContent='Group not found.';return;}
-  el.innerHTML='';
-  const head=document.createElement('div');
-  head.textContent='Group '+g.code+' · '+g.status+' · Total ₹'+g.total+' · ~'+g.total_calories_kcal+' kcal';
-  el.appendChild(head);
-  g.items.forEach(i=>{const d=document.createElement('div');
-    d.textContent=i.qty+'× '+i.name+' — ₹'+i.line_total;el.appendChild(d);});
-  const hint=document.createElement('div');
-  hint.textContent='Tell Genie a dish to add yours, or ask the host to check out.';
-  el.appendChild(hint);
+function showReview(p){
+ const budget=state.profile.budget;
+ const inside=p.total<=budget;
+ const el=addHTML(`<div class="card">
+  <h3>Your order</h3>
+  <div class="walksteps"><div class="walkstep on">1 · Review items</div><div class="walkstep">2 · Choose payment</div><div class="walkstep">3 · Done</div></div><div class="muted">${p.eta_min?'Arrives in about '+p.eta_min+' minutes · ':''}~${p.total_calories_kcal||0} kcal in all</div>
+  ${p.items.map(i=>`<div class="lineitem"><div><div class="nm">${i.qty} × ${esc(i.name)}</div>
+   <div class="dt">~${i.calories_kcal} kcal</div></div><div>${money(i.line_total)}</div></div>`).join('')}
+  <div class="totalrow"><span>Total to pay</span><span class="amt">${money(p.total)}</span></div>
+  <div class="budgetline">${inside?`Inside your ${money(budget)} budget, with ${money(budget-p.total)} to spare.`:`That is ${money(p.total-budget)} over your ${money(budget)} budget — Genie will ask before going ahead.`}</div>
+  <div class="checklist">
+   <button class="check" data-check type="button"><span class="box">✓</span>Delivery address is right — ${esc(state.profile.city)}</button>
+   <button class="check" data-check type="button"><span class="box">✓</span>I checked the items and total</button>
+   <button class="check" data-check="pay" type="button"><span class="box">✓</span>Payment chosen below</button>
+  </div>
+  <div class="paygrid">
+   <button class="payopt" data-pay="qr" disabled><span class="t">▦ Pay by QR</span>
+    <span class="d">Scan the code with any UPI app. Demo code for this build.</span></button>
+   <button class="payopt" data-pay="cod" disabled><span class="t">◉ Cash on Delivery</span>
+    <span class="d">Pay ${money(p.total)} in cash when your food arrives.</span></button>
+  </div></div>`);
+ const checks=[...el.querySelectorAll('[data-check]')];
+ const gate=()=>{const ready=checks.slice(0,2).every(c=>c.classList.contains('done'));
+  el.querySelectorAll('[data-pay]').forEach(b=>b.disabled=!ready);
+  el.querySelectorAll('.walkstep')[1].classList.toggle('on',ready);};
+ checks.slice(0,2).forEach(c=>c.onclick=()=>{c.classList.toggle('done');gate();});
+ const choosePay=fn=>()=>{checks[2].classList.add('done');
+  el.querySelectorAll('.walkstep').forEach((w,i)=>w.classList.toggle('on',i===2));fn();};
+ el.querySelector('[data-pay="cod"]').onclick=choosePay(()=>placeOrder('cod',el));
+ el.querySelector('[data-pay="qr"]').onclick=choosePay(()=>showQR(p,el));
 }
-document.getElementById('creategroup').onclick=async()=>{
-  await ensureToken();
-  const r=await fetch('/api/groups',{method:'POST',headers:{'Authorization':'Bearer '+token}});
-  const g=await r.json();
-  const link=location.origin+g.share_path;
-  document.getElementById('groupbox').textContent='Share this link: '+link;
-  showGroup(g.code);
-};
-const groupParam=new URLSearchParams(location.search).get('group');
-if(groupParam)showGroup(groupParam);
-async function trackOrder(orderId){
-  const el=document.getElementById('trackbox');
-  el.textContent='Order '+orderId+': placed';
-  const r=await fetch('/api/orders/'+orderId+'/track',{headers:{'Authorization':'Bearer '+token}});
-  const reader=r.body.getReader();const dec=new TextDecoder();let buf='';
-  while(true){const {done,value}=await reader.read();if(done)break;
-    buf+=dec.decode(value,{stream:true});
-    const parts=buf.split('\n\n');buf=parts.pop();
-    parts.forEach(part=>{const line=part.split('\n').find(l=>l.startsWith('data:'));
-      if(line){const o=JSON.parse(line.slice(5));
-        el.textContent='Order '+orderId+': '+o.status.replace(/_/g,' ');}});}
+function drawDemoQR(canvas,text){
+ const n=29,s=canvas.width/n,ctx=canvas.getContext('2d');
+ let h=2166136261;const rnd=()=>{h^=h<<13;h^=h>>>17;h^=h<<5;return((h>>>0)%1000)/1000;};
+ for(const ch of text)h=(h*33+ch.charCodeAt(0))>>>0;
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#111111';
+ const finder=(x,y)=>{ctx.fillRect(x*s,y*s,7*s,7*s);ctx.fillStyle='#fff';ctx.fillRect((x+1)*s,(y+1)*s,5*s,5*s);
+  ctx.fillStyle='#111111';ctx.fillRect((x+2)*s,(y+2)*s,3*s,3*s);};
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const inF=(x<8&&y<8)||(x>n-9&&y<8)||(x<8&&y>n-9);if(inF)continue;
+  if(rnd()>.52)ctx.fillRect(x*s,y*s,Math.ceil(s),Math.ceil(s));}
+ finder(0,0);finder(n-7,0);finder(0,n-7);
 }
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-document.getElementById('voice').onclick=()=>{
-  if(!SR){add('bot','Voice input is not supported in this browser.');return;}
-  const rec=new SR();rec.lang='en-IN';rec.interimResults=false;
-  rec.onresult=e=>{document.getElementById('msg').value=e.results[0][0].transcript;
-    document.getElementById('f').requestSubmit();};
-  rec.start();
-};
-function speak(text){
-  if(!window.speechSynthesis)return;
-  const u=new SpeechSynthesisUtterance(text.replace(/[*#]/g,'').slice(0,300));
-  u.lang='en-IN';speechSynthesis.speak(u);
+function showQR(p,reviewEl){
+ const card=$('#qrCard');
+ card.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
+  <div class="demo-tag">Demo QR</div><h3>Scan to pay ${money(p.total)}</h3>
+  <p class="muted" style="color:var(--muted)">Any UPI app — GPay, PhonePe, Paytm.<br>This is a demo code, no real money moves.</p>
+  <div class="qrframe"><canvas id="qrCanvas" width="232" height="232"></canvas></div>
+  <button class="bigbtn green" id="paidBtn">I have paid ${money(p.total)}</button>
+  <button class="ghostbtn" data-close>Pay cash instead</button>`;
+ openModal('#qrModal');
+ drawDemoQR($('#qrCanvas'),'TWIGGY-GENIE-DEMO:'+p.total+':'+p.items.map(i=>i.name).join(','));
+ card.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeOverlays);
+ $('#paidBtn').onclick=()=>{closeOverlays();placeOrder('qr',reviewEl);};
 }
-document.getElementById('f').onsubmit=async e=>{
-  e.preventDefault();if(busy)return;const inp=document.getElementById('in');const text=inp.value.trim();if(!text)return;
-  busy=true;clearApproval();add('user',text);inp.value='';
-  try{const out=await streamChat(text);add('bot',out.reply);
-    if(out.cart){renderCart(out.cart);add('bot cart','cart total ₹'+out.cart.total+' · '+(out.cart.items.map(i=>i.qty+'× '+i.name).join(', ')||'empty'))}
-    showApproval(out.preview);
-  }catch(e){add('bot',e.message);}finally{busy=false;}
-};
+async function placeOrder(method,reviewEl){
+ if(!state.preview||state.busy)return;state.busy=true;
+ try{
+  setStatus('Placing your order…');
+  let out;
+  if(state.previewFromChat)
+   out=await api('/api/genie/approve',{method:'POST',body:JSON.stringify({confirmation_id:state.preview.confirmation_id,approved:true})});
+  else
+   out=await api('/api/orders/place?confirmation_id='+encodeURIComponent(state.preview.confirmation_id),{method:'POST'});
+  clearStatus();
+  if(out.error){addMsg('genie',humanReason(out.message||'The order did not go through. Your plate is unchanged.'));return;}
+  const total=out.total??state.preview.total;
+  state.preview=null;state.lastSuggestions=[];
+  reviewEl?.querySelectorAll('button').forEach(b=>b.disabled=true);
+  addMsg('genie',method==='qr'
+   ?`Paid by QR (demo) — ${money(total)}. Your food is being made.`
+   :`Order placed. Please keep ${money(total)} ready in cash when it arrives.`);
+  await refreshCart();showTracking(out.order_id,total,method);
+ }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
+ finally{state.busy=false;}
+}
+function showTracking(orderId,total,method){
+ const steps=['placed','preparing','out_for_delivery','delivered'];
+ const labels=['Order placed','Being made','On the way','Delivered'];
+ const el=addHTML(`<div class="card"><h3>Your food is on its way</h3>
+  <div class="muted">${method==='qr'?'Paid by QR (demo)':'Cash on delivery'} · ${money(total)}</div>
+  <div class="timeline">${labels.map((l,i)=>{const t=new Date(Date.now()+[0,8,22,35][i]*60000);
+   return `<div class="tl-item ${i===0?'now':''}"><b>${l}</b><span>${i===0?'Just now':'Around '+t.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}</span></div>`;}).join('')}</div></div>`);
+ const paint=status=>{const idx=Math.max(0,steps.indexOf(status));
+  el.querySelectorAll('.tl-item').forEach((s,i)=>{s.className='tl-item '+(i<idx?'done':i===idx?'now':'');});
+  if(status==='delivered')addMsg('genie','Delivered. Enjoy your meal!');};
+ (async()=>{try{
+  const r=await fetch('/api/orders/'+orderId+'/track',{headers:{Authorization:'Bearer '+state.token}});
+  const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+  while(true){const{value,done}=await reader.read();if(done)break;
+   buf+=dec.decode(value,{stream:true});let end;
+   while((end=buf.indexOf('\n\n'))!==-1){const frame=buf.slice(0,end);buf=buf.slice(end+2);
+    const raw=frame.split('\n').find(l=>l.startsWith('data:'))?.slice(5);
+    if(raw)paint(JSON.parse(raw).status);}}
+ }catch(e){}})();
+}
+/* ---------- drawer: plate + group ---------- */
+function openDrawer(){$('#scrim').classList.add('open');$('#drawer').classList.add('open');renderDrawer();}
+function closeOverlays(){$('#scrim').classList.remove('open');$('#drawer').classList.remove('open');
+ document.querySelectorAll('.modal').forEach(m=>m.classList.remove('open'));}
+function openModal(sel){$('#scrim').classList.add('open');$(sel).classList.add('open');}
+async function renderDrawer(){
+ const d=$('#drawer');await refreshCart();const cart=state.cart;
+ d.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
+  <h3>Your plate</h3><p style="color:var(--muted);font-size:14px">${safeText()}</p>
+  ${cart.items.length?cart.items.map(i=>`<div class="lineitem"><div><div class="nm">${esc(i.name)}</div>
+    <div class="dt">${money(i.unit_price)} each · ~${i.calories_kcal} kcal</div></div>
+    <div style="text-align:right"><div>${money(i.line_total)}</div>
+    <span class="qty"><button data-dec="${esc(i.dish_id)}">−</button>${i.qty}<button data-inc="${esc(i.dish_id)}">+</button></span></div></div>`).join('')
+   +`<div class="totalrow"><span>Total</span><span class="amt">${money(cart.total)}</span></div>
+     <div class="budgetline">~${cart.total_calories_kcal} kcal · ${cart.total<=state.profile.budget?'Inside':'Over'} your ${money(state.profile.budget)} budget</div>
+     <button class="bigbtn" id="reviewBtn">Review and order</button>`
+   :'<p style="color:var(--muted)">Nothing here yet. Tell Genie what you are craving.</p>'}
+  <h3 style="margin-top:30px">Order with friends</h3>
+  <p style="color:var(--muted);font-size:14px">Share one link. Everyone adds their own food, each plate checked for their own allergies.</p>
+  <div id="groupBox">${state.group?`<div class="groupbanner">Group <b>${esc(state.group)}</b> is open. Tap a dish banner to add yours.</div>`
+   :'<button class="bigbtn green" id="groupBtn">Create group link</button>'}</div>`;
+ d.querySelector('[data-close]').onclick=closeOverlays;
+ d.querySelectorAll('[data-inc],[data-dec]').forEach(b=>b.onclick=async()=>{
+  const id=b.dataset.inc||b.dataset.dec;const item=cart.items.find(i=>i.dish_id===id);
+  const qty=item.qty+(b.dataset.inc?1:-1);
+  const out=qty<1?await api(`/api/cart/add?dish_id=${encodeURIComponent(id)}&operation=remove`,{method:'POST'})
+   :await api(`/api/cart/add?dish_id=${encodeURIComponent(id)}&quantity=${qty}&operation=set_quantity`,{method:'POST'});
+  if(out.error)toast(humanReason(out.message||'Could not change that.'));renderDrawer();});
+ const rb=d.querySelector('#reviewBtn');
+ if(rb)rb.onclick=async()=>{closeOverlays();addMsg('genie','Here is your review:');await showReviewFromCart();};
+ const gb=d.querySelector('#groupBtn');
+ if(gb)gb.onclick=async()=>{await ensureToken();const g=await api('/api/groups',{method:'POST'});
+  state.group=g.code;state.groupHost=true;
+  const link=location.origin+location.pathname+'?group='+g.code;
+  $('#groupBox').innerHTML=`<div class="groupbanner">Share this link with friends:<br><b style="word-break:break-all">${esc(link)}</b>
+   <button class="bigbtn green" id="copyGroup">Copy link</button></div>`;
+  $('#copyGroup').onclick=()=>{navigator.clipboard?.writeText(link);toast('Group link copied');};};
+}
+function renderGroup(g){
+ addHTML(`<div class="card"><h3>Group plate</h3><div class="muted">Everyone's food, one order · ${money(g.total)} · ~${g.total_calories_kcal} kcal</div>
+  ${g.items.map(i=>`<div class="lineitem"><span class="nm">${i.qty} × ${esc(i.name)}</span><span>${money(i.line_total)}</span></div>`).join('')}
+  ${state.groupHost?'<button class="bigbtn" id="groupFinish">Review group order</button>':''}</div>`)
+  .querySelector('#groupFinish')?.addEventListener('click',async e=>{
+   const out=await api(`/api/groups/${state.group}/checkout`,{method:'POST'});
+   if(out.error){addMsg('genie',humanReason(out.message||'Only the host can finish this order.'));return;}
+   state.group=null;await refreshCart();addMsg('genie','Group plate is ready. Here is your review:');
+   await showReviewFromCart();});
+}
+/* ---------- preferences ---------- */
+function openPrefs(){
+ const p=state.profile,card=$('#prefCard');
+ const diets=[['veg','Vegetarian'],['jain','Jain'],['eggetarian','Eggetarian'],['nonveg','Non-veg']];
+ const allergens=['peanut','dairy','gluten','soy','tree nut','egg','shellfish'];
+ const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune','Kolkata','Ahmedabad'];
+ card.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
+  <h3>My taste</h3><p style="color:var(--muted);font-size:14px">Genie only suggests food that fits this.</p>
+  <div class="field"><label>I eat</label><div class="seg" id="dietSeg">
+   ${diets.map(([v,l])=>`<button type="button" data-v="${v}" class="${p.diet===v?'on':''}">${l}</button>`).join('')}</div></div>
+  <div class="field"><label>Keep off my plate</label><div class="seg" id="algSeg">
+   ${allergens.map(a=>`<button type="button" data-v="${a}" class="${(p.allergens||[]).includes(a)?'on':''}">${a[0].toUpperCase()+a.slice(1)}s</button>`).join('')}</div></div>
+  <div class="field"><label>Budget per order (₹)</label><input id="prefBudget" type="number" min="50" step="50" value="${p.budget}"></div>
+  <div class="field"><label>City</label><select id="prefCity">${cities.map(c=>`<option ${c===p.city?'selected':''}>${c}</option>`).join('')}</select></div>
+  <button class="bigbtn" id="prefSave">Save my taste</button>
+  <div class="field" style="margin-top:22px"><label>Account (optional)</label>
+   <input id="prefEmail" type="email" placeholder="Email" autocomplete="email" style="margin-bottom:9px">
+   <input id="prefPass" type="password" placeholder="Password" autocomplete="current-password"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+   <button class="pillbtn" id="loginBtn" style="justify-content:center">Log in</button>
+   <button class="pillbtn" id="signupBtn" style="justify-content:center">Create account</button></div>`;
+ openModal('#prefModal');
+ card.querySelector('[data-close]').onclick=closeOverlays;
+ card.querySelectorAll('#dietSeg button').forEach(b=>b.onclick=()=>{
+  card.querySelectorAll('#dietSeg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');});
+ card.querySelectorAll('#algSeg button').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+ const readPrefs=()=>({diet:card.querySelector('#dietSeg .on')?.dataset.v||'veg',
+  allergens:[...card.querySelectorAll('#algSeg .on')].map(b=>b.dataset.v),
+  budget:Math.max(50,+$('#prefBudget').value||500),city:$('#prefCity').value});
+ $('#prefSave').onclick=async()=>{state.profile=readPrefs();
+  localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
+  state.token=null;localStorage.removeItem('twiggy_token');await ensureToken();
+  refreshHeader();closeOverlays();toast('Saved. Genie will suggest only what fits you.');
+  showcase=await fetchDishes({limit:10});showIdx=0;renderShowcase();};
+ const auth=async(path)=>{try{state.profile=readPrefs();
+   const body=path.includes('signup')
+    ?{email:$('#prefEmail').value,password:$('#prefPass').value,profile:state.profile}
+    :{email:$('#prefEmail').value,password:$('#prefPass').value};
+   const out=await api(path,{method:'POST',body:JSON.stringify(body)});
+   state.token=out.token;localStorage.setItem('twiggy_token',state.token);
+   localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
+   await ensureToken();refreshHeader();closeOverlays();toast('Welcome back. Your taste is saved.');
+  }catch(e){toast(cleanReply(e.message));}};
+ $('#loginBtn').onclick=()=>auth('/api/auth/login');
+ $('#signupBtn').onclick=()=>auth('/api/auth/signup');
+}
+/* ---------- wire up ---------- */
+$('#composer').onsubmit=e=>{e.preventDefault();const v=$('#input').value;$('#input').value='';$('#input').style.height='auto';handleUserText(v);};
+$('#input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#composer').requestSubmit();}});
+$('#input').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(120,e.target.scrollHeight)+'px';});
+$('#navOrders').onclick=openDrawer;$('#navGroup').onclick=openDrawer;
+$('#navTaste').onclick=openPrefs;$('#tasteEdit').onclick=openPrefs;
+$('#mTaste').onclick=openPrefs;$('#mPlate').onclick=openDrawer;
+$('#navExplore').onclick=()=>handleUserText('Something tasty near me under '+money(state.profile.budget));
+$('#newOrderBtn').onclick=()=>{state.started=false;state.preview=null;state.lastSuggestions=[];
+ $('#chat').innerHTML='';$('#idle').style.display='';$('#threadTitle').textContent='What are you craving tonight?';
+ renderShowcase();restartShow();$('#thread').scrollTo({top:0,behavior:'smooth'});};
+$('#scrim').onclick=closeOverlays;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOverlays();});
+$('#voiceBtn').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){toast('Voice is not supported in this browser. Type it instead.');return;}
+ const rec=new SR();rec.lang='en-IN';rec.interimResults=false;toast('Listening… say your order');
+ rec.onresult=e=>{const t=e.results[0][0].transcript;$('#input').value=t;handleUserText(t);};
+ rec.onerror=()=>toast('Could not hear that. Try again.');rec.start();};
+(async()=>{
+ if(innerWidth<640)$('#input').placeholder='Paneer under ₹300?';
+ renderChips();renderRecent();refreshHeader();
+ try{await ensureToken();refreshHeader();await refreshCart();
+  const all=await fetchDishes({limit:20});
+  const seenS=new Set();showcase=all.filter(d=>{const k=d.name.split(' (')[0].toLowerCase();
+   if(seenS.has(k))return false;seenS.add(k);return true;})
+   .sort((a,b)=>(imgFor(b)?1:0)-(imgFor(a)?1:0)).slice(0,9);renderShowcase();restartShow();
+  if(state.group){const g=await api('/api/groups/'+state.group);
+   if(!g.error){addMsg('genie','You joined a group order. Tell me what you want, or tap a dish — yours is checked for your own allergies.');
+    if(g.items?.length)renderGroup(g);}
+   else addMsg('genie','That group link is not open anymore. You can still order for yourself.');}
+ }catch(e){$('#showcase').innerHTML='<div class="msg genie">Genie could not reach the kitchen. Refresh in a moment.</div>';}
+})();
 </script></body></html>
