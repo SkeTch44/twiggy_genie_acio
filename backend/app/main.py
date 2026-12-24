@@ -125,6 +125,11 @@ def budget_override(authorization: str | None = Header(None)):
     return service.store.set_budget_override(_auth(authorization))
 
 
+@app.put('/api/profile')
+def update_profile(body: Profile, authorization: str | None = Header(None)):
+    return service.store.update_profile(_auth(authorization), body.model_dump())
+
+
 @app.get('/api/profile')
 def profile(authorization: str | None = Header(None)):
     return _auth(authorization)

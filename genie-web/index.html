@@ -185,8 +185,9 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
  .msg{max-width:86%}
  .paygrid{grid-template-columns:1fr}
  .hint{display:none}
- #topbar .wordmark{font-size:18px;white-space:nowrap;line-height:1.25;padding-bottom:2px}
- #topbar .pillbtn{white-space:nowrap;padding:9px 13px;font-size:13px}
+ #topbar .wordmark{font-size:16px;white-space:nowrap;line-height:1.25;padding-bottom:2px}
+ #topbar{gap:6px;padding:12px 12px}
+ #topbar .pillbtn{white-space:nowrap;padding:8px 10px;font-size:12.5px}
  #topbar .logo-mark{width:30px;height:30px;font-size:16px;flex:none}
 }
 
@@ -285,6 +286,28 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
  .msg{max-width:88%}
 }
 
+
+/* ---------- login / create account gate ---------- */
+#authGate{position:fixed;inset:0;z-index:100;background:#fff;overflow-y:auto;display:grid;place-items:center;padding:28px 18px}
+#authGate[hidden]{display:none}
+.auth-card{width:min(460px,100%);animation:cardin .45s var(--ease) both}
+.auth-logo{width:76px;height:76px;border-radius:50%;border:1px solid var(--line);overflow:hidden;margin:0 auto 14px;background:#fff}
+.auth-logo img{width:100%;height:100%;object-fit:cover;display:block}
+.auth-card h1{font-family:Fraunces,Georgia,serif;font-size:34px;text-align:center;margin:0;letter-spacing:-.02em}
+.auth-sub{text-align:center;color:var(--muted);font-size:14.5px;margin:8px 0 24px;line-height:1.5}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;background:#F1F1F1;border-radius:999px;padding:4px;margin-bottom:20px}
+.auth-tabs button{padding:11px;border-radius:999px;font-weight:600;font-size:14.5px;color:var(--muted)}
+.auth-tabs button.on{background:#171717;color:#fff}
+.auth-error{display:none;background:#FFF3F3;border:1px solid #F3C2C2;color:#8A1F1F;border-radius:14px;padding:12px 14px;font-size:14px;margin-bottom:14px;line-height:1.45}
+.auth-error.show{display:block}
+.auth-card .field{margin:13px 0}
+.auth-card .bigbtn{margin-top:20px}
+.auth-card .bigbtn:disabled{opacity:.55;cursor:default}
+.auth-note{text-align:center;color:var(--muted);font-size:12.5px;margin-top:16px;line-height:1.5}
+.logoutbtn{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:9px 8px;border-radius:10px;font-size:14px;font-weight:500;color:var(--muted)}
+.logoutbtn:hover{background:#F7F7F7;color:#171717}
+.account-line{font-size:12.5px;color:var(--muted);padding:2px 8px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -305,6 +328,10 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
   <h4>Recent cravings</h4>
   <div id="recentList"></div>
  </div>
+ <div class="rail-card">
+  <div class="account-line" id="accountLine"></div>
+  <button class="logoutbtn" id="logoutBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</button>
+ </div>
  <div class="taste-card">
   <h4>My taste</h4>
   <p id="tasteLine">Vegetarian · no peanuts<br>₹500 budget · Delhi</p>
@@ -316,6 +343,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
   <div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div><div class="wordmark">Twiggy <em>Genie</em></div><div class="spacer"></div>
   <button class="pillbtn" id="mTaste" type="button">My taste</button>
   <button class="pillbtn" id="mPlate" type="button">My plate</button>
+  <button class="pillbtn" id="mLogout" type="button">Log out</button>
  </div>
  <div id="thread"><div class="thread-inner">
   <h1 id="threadTitle">What are you craving tonight?</h1>
@@ -342,6 +370,40 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
   <div class="hint">Genie checks your diet, allergies and budget before anything reaches your plate.</div>
  </div>
 </main>
+
+<section id="authGate" aria-label="Log in to Twiggy Genie">
+ <div class="auth-card">
+  <div class="auth-logo"><img src="logo-128.webp" alt="Twiggy Genie logo"></div>
+  <h1>Twiggy Genie</h1>
+  <p class="auth-sub">Order food by just saying it.<br>Log in first, so Genie remembers your taste.</p>
+  <div class="auth-tabs" role="tablist">
+   <button type="button" id="tabLogin" class="on">Log in</button>
+   <button type="button" id="tabSignup">Create account</button>
+  </div>
+  <div class="auth-error" id="authError" role="alert"></div>
+  <form id="authForm" novalidate>
+   <div class="field" id="nameField" hidden><label for="authName">Your name</label>
+    <input id="authName" type="text" placeholder="e.g. Rohan" autocomplete="name" maxlength="80"></div>
+   <div class="field"><label for="authEmail">Email</label>
+    <input id="authEmail" type="email" placeholder="you@example.com" autocomplete="email" required></div>
+   <div class="field"><label for="authPass">Password</label>
+    <input id="authPass" type="password" placeholder="Your password" autocomplete="current-password" required>
+    <div id="passHint" style="color:var(--muted);font-size:12.5px;margin-top:6px" hidden>At least 10 characters.</div></div>
+   <div id="tasteFields" hidden>
+    <div class="field"><label>I eat</label><div class="seg" id="authDiet">
+     <button type="button" data-v="veg" class="on">Vegetarian</button><button type="button" data-v="jain">Jain</button><button type="button" data-v="eggetarian">Eggetarian</button><button type="button" data-v="nonveg">Non-veg</button></div></div>
+    <div class="field"><label>Keep off my plate</label><div class="seg" id="authAlg">
+     <button type="button" data-v="peanut">Peanuts</button><button type="button" data-v="dairy">Dairy</button><button type="button" data-v="gluten">Gluten</button><button type="button" data-v="soy">Soy</button><button type="button" data-v="tree nut">Tree nuts</button><button type="button" data-v="egg">Eggs</button><button type="button" data-v="shellfish">Shellfish</button></div></div>
+    <div class="field"><label for="authBudget">Budget per order (₹)</label>
+     <input id="authBudget" type="number" min="50" step="50" value="500"></div>
+    <div class="field"><label for="authCity">City</label>
+     <select id="authCity"><option>Delhi</option><option>Mumbai</option><option>Bengaluru</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></div>
+   </div>
+   <button class="bigbtn" id="authSubmit" type="submit">Log in</button>
+  </form>
+  <p class="auth-note">Your diet, allergies and budget stay saved to your account,<br>so every suggestion fits you.</p>
+ </div>
+</section>
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Your plate"></aside>
 <div class="modal" id="prefModal"><div class="modal-card" id="prefCard"></div></div>
@@ -350,7 +412,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
-const state={token:localStorage.getItem('twiggy_token')||null,
+const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'veg',allergens:['peanut'],city:'Delhi',budget:500},
  cart:null,preview:null,previewFromChat:false,lastSuggestions:[],busy:false,
  group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false};
@@ -375,13 +437,13 @@ async function api(path,opts={},retry=1){
   throw new Error('Could not reach Genie just now. Check your connection and tap again — your plate is safe.');
  }
  let out={};try{out=await r.json();}catch(e){}
- if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:'Something went wrong. Try again.');
+ if(!r.ok){const e=new Error(typeof out.detail==='string'?out.detail:'Something went wrong. Try again.');e.status=r.status;throw e;}
  return out;
 }
 async function ensureToken(){
- if(state.token){try{const p=await api('/api/profile');if(p&&p.diet){state.profile={diet:p.diet,allergens:p.allergens||[],city:p.city||'Delhi',budget:p.budget||500};}return;}catch(e){state.token=null;}}
- const out=await api('/api/eval/token',{method:'POST',body:JSON.stringify(state.profile)});
- state.token=out.token;localStorage.setItem('twiggy_token',state.token);
+ if(!state.token||!state.account)throw new Error('Please log in first.');
+ const p=await api('/api/profile');
+ if(p&&p.diet){state.profile={diet:p.diet,allergens:p.allergens||[],city:p.city||'Delhi',budget:p.budget||500};state.name=p.name||state.name;}
 }
 function safeText(){
  const a=state.profile.allergens||[];
@@ -392,6 +454,7 @@ function refreshHeader(){
  const diet={veg:'Vegetarian',jain:'Jain',eggetarian:'Eggetarian',nonveg:'Non-veg'}[state.profile.diet]||state.profile.diet;
  const a=state.profile.allergens||[];
  $('#tasteLine').innerHTML=esc(diet)+(a.length?' · no '+esc(a.join(', ')):'')+'<br>'+money(state.profile.budget)+' budget · '+esc(state.profile.city);
+ const al=$('#accountLine');if(al)al.textContent=state.name?('Signed in as '+state.name):(state.email?'Signed in as '+state.email:'');
  const n=(state.cart?.items||[]).reduce((s,i)=>s+i.qty,0);const c=$('#cartCount');
  if(c&&c.textContent!=String(n))c.textContent=n;}
 /* ---------- banners ---------- */
@@ -799,22 +862,16 @@ function openPrefs(){
  const p=state.profile,card=$('#prefCard');
  const diets=[['veg','Vegetarian'],['jain','Jain'],['eggetarian','Eggetarian'],['nonveg','Non-veg']];
  const allergens=['peanut','dairy','gluten','soy','tree nut','egg','shellfish'];
- const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune','Kolkata','Ahmedabad'];
+ const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune'];
  card.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
   <h3>My taste</h3><p style="color:var(--muted);font-size:14px">Genie only suggests food that fits this.</p>
   <div class="field"><label>I eat</label><div class="seg" id="dietSeg">
    ${diets.map(([v,l])=>`<button type="button" data-v="${v}" class="${p.diet===v?'on':''}">${l}</button>`).join('')}</div></div>
   <div class="field"><label>Keep off my plate</label><div class="seg" id="algSeg">
-   ${allergens.map(a=>`<button type="button" data-v="${a}" class="${(p.allergens||[]).includes(a)?'on':''}">${a[0].toUpperCase()+a.slice(1)}s</button>`).join('')}</div></div>
+   ${allergens.map(a=>`<button type="button" data-v="${a}" class="${(p.allergens||[]).includes(a)?'on':''}">${a==='dairy'?'Dairy':a==='gluten'?'Gluten':a==='soy'?'Soy':a==='shellfish'?'Shellfish':a[0].toUpperCase()+a.slice(1)+'s'}</button>`).join('')}</div></div>
   <div class="field"><label>Budget per order (₹)</label><input id="prefBudget" type="number" min="50" step="50" value="${p.budget}"></div>
   <div class="field"><label>City</label><select id="prefCity">${cities.map(c=>`<option ${c===p.city?'selected':''}>${c}</option>`).join('')}</select></div>
-  <button class="bigbtn" id="prefSave">Save my taste</button>
-  <div class="field" style="margin-top:22px"><label>Account (optional)</label>
-   <input id="prefEmail" type="email" placeholder="Email" autocomplete="email" style="margin-bottom:9px">
-   <input id="prefPass" type="password" placeholder="Password" autocomplete="current-password"></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-   <button class="pillbtn" id="loginBtn" style="justify-content:center">Log in</button>
-   <button class="pillbtn" id="signupBtn" style="justify-content:center">Create account</button></div>`;
+  <button class="bigbtn" id="prefSave">Save my taste</button>`;
  openModal('#prefModal');
  card.querySelector('[data-close]').onclick=closeOverlays;
  card.querySelectorAll('#dietSeg button').forEach(b=>b.onclick=()=>{
@@ -823,22 +880,13 @@ function openPrefs(){
  const readPrefs=()=>({diet:card.querySelector('#dietSeg .on')?.dataset.v||'veg',
   allergens:[...card.querySelectorAll('#algSeg .on')].map(b=>b.dataset.v),
   budget:Math.max(50,+$('#prefBudget').value||500),city:$('#prefCity').value});
- $('#prefSave').onclick=async()=>{state.profile=readPrefs();
-  localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
-  state.token=null;localStorage.removeItem('twiggy_token');await ensureToken();
-  refreshHeader();closeOverlays();toast('Saved. Genie will suggest only what fits you.');
-  showcase=await fetchDishes({limit:10});showIdx=0;renderShowcase();};
- const auth=async(path)=>{try{state.profile=readPrefs();
-   const body=path.includes('signup')
-    ?{email:$('#prefEmail').value,password:$('#prefPass').value,profile:state.profile}
-    :{email:$('#prefEmail').value,password:$('#prefPass').value};
-   const out=await api(path,{method:'POST',body:JSON.stringify(body)});
-   state.token=out.token;localStorage.setItem('twiggy_token',state.token);
-   localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
-   await ensureToken();refreshHeader();closeOverlays();toast('Welcome back. Your taste is saved.');
+ $('#prefSave').onclick=async()=>{try{
+   const next=readPrefs();
+   await api('/api/profile',{method:'PUT',body:JSON.stringify({name:state.name||'',...next})});
+   state.profile=next;localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
+   refreshHeader();closeOverlays();toast('Saved to your account. Genie will suggest only what fits you.');
+   showcase=await fetchDishes({limit:10});showIdx=0;renderShowcase();
   }catch(e){toast(cleanReply(e.message));}};
- $('#loginBtn').onclick=()=>auth('/api/auth/login');
- $('#signupBtn').onclick=()=>auth('/api/auth/signup');
 }
 /* ---------- wire up ---------- */
 $('#composer').onsubmit=e=>{e.preventDefault();const v=$('#input').value;$('#input').value='';$('#input').style.height='auto';handleUserText(v);};
@@ -858,18 +906,77 @@ $('#voiceBtn').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpee
  const rec=new SR();rec.lang='en-IN';rec.interimResults=false;toast('Listening… say your order');
  rec.onresult=e=>{const t=e.results[0][0].transcript;$('#input').value=t;handleUserText(t);};
  rec.onerror=()=>toast('Could not hear that. Try again.');rec.start();};
+/* ---------- login gate ---------- */
+let authMode='login';
+function setAuthMode(mode){authMode=mode;const signup=mode==='signup';
+ $('#tabLogin').classList.toggle('on',!signup);$('#tabSignup').classList.toggle('on',signup);
+ $('#nameField').hidden=!signup;$('#tasteFields').hidden=!signup;$('#passHint').hidden=!signup;
+ $('#authPass').autocomplete=signup?'new-password':'current-password';
+ $('#authPass').placeholder=signup?'Choose a password':'Your password';
+ $('#authSubmit').textContent=signup?'Create account':'Log in';
+ $('#authError').classList.remove('show');}
+function authError(msg){const e=$('#authError');e.textContent=msg;e.classList.add('show');}
+$('#tabLogin').onclick=()=>setAuthMode('login');
+$('#tabSignup').onclick=()=>setAuthMode('signup');
+document.querySelectorAll('#authDiet button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('#authDiet button').forEach(x=>x.classList.remove('on'));b.classList.add('on');});
+document.querySelectorAll('#authAlg button').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+async function enterChat(){
+ $('#authGate').hidden=true;refreshHeader();
+ await refreshCart();
+ const all=await fetchDishes({limit:20});
+ const seenS=new Set();showcase=all.filter(d=>{const k=d.name.split(' (')[0].toLowerCase();
+  if(seenS.has(k))return false;seenS.add(k);return true;})
+  .sort((a,b)=>(imgFor(b)?1:0)-(imgFor(a)?1:0)).slice(0,9);renderShowcase();restartShow();
+ if(state.group){const g=await api('/api/groups/'+state.group);
+  if(!g.error){addMsg('genie','You joined a group order. Tell me what you want, or tap a dish — yours is checked for your own allergies.');
+   if(g.items?.length)renderGroup(g);}
+  else addMsg('genie','That group link is not open anymore. You can still order for yourself.');}
+}
+$('#authForm').onsubmit=async e=>{e.preventDefault();
+ const email=$('#authEmail').value.trim(),pass=$('#authPass').value;
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){authError('That email does not look right. Check it and try again.');return;}
+ if(authMode==='signup'&&pass.length<10){authError('Password needs at least 10 characters.');return;}
+ if(!pass){authError('Enter your password.');return;}
+ const btn=$('#authSubmit');btn.disabled=true;btn.textContent=authMode==='signup'?'Creating your account…':'Logging in…';
+ try{
+  const body=authMode==='signup'
+   ?{email,password:pass,profile:{name:$('#authName').value.trim(),
+      diet:document.querySelector('#authDiet .on')?.dataset.v||'veg',
+      allergens:[...document.querySelectorAll('#authAlg .on')].map(b=>b.dataset.v),
+      budget:Math.max(50,+$('#authBudget').value||500),city:$('#authCity').value}}
+   :{email,password:pass};
+  const out=await api('/api/auth/'+authMode,{method:'POST',body:JSON.stringify(body)});
+  state.token=out.token;state.account=true;state.email=email;
+  localStorage.setItem('twiggy_token',state.token);localStorage.setItem('twiggy_account','1');
+  localStorage.setItem('twiggy_email',email);
+  await ensureToken();
+  localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
+  toast(authMode==='signup'?'Welcome to Twiggy Genie. Your taste is saved.':'Welcome back. Your taste is saved.');
+  await enterChat();
+ }catch(err){
+  if(err.status===401)authError('That email and password do not match. Check them, or create an account.');
+  else if(err.status===409)authError('An account with this email already exists. Log in instead.');
+  else if(err.status===429)authError('Too many tries. Wait a few minutes, then try again.');
+  else authError(cleanReply(err.message));
+ }finally{btn.disabled=false;btn.textContent=authMode==='signup'?'Create account':'Log in';}};
+async function logout(){
+ try{await api('/api/auth/logout',{method:'POST'});}catch(e){}
+ state.token=null;state.account=false;state.cart=null;state.preview=null;state.lastSuggestions=[];state.started=false;
+ localStorage.removeItem('twiggy_token');localStorage.removeItem('twiggy_account');
+ closeOverlays();$('#chat').innerHTML='';$('#idle').style.display='';
+ $('#threadTitle').textContent='What are you craving tonight?';clearInterval(showTimer);
+ setAuthMode('login');$('#authPass').value='';$('#authGate').hidden=false;refreshHeader();
+ toast('Logged out. See you soon.');}
+$('#logoutBtn').onclick=logout;$('#mLogout').onclick=logout;
 (async()=>{
- if(innerWidth<640)$('#input').placeholder='Paneer under ₹300?';
- renderChips();renderRecent();refreshHeader();
- try{await ensureToken();refreshHeader();await refreshCart();
-  const all=await fetchDishes({limit:20});
-  const seenS=new Set();showcase=all.filter(d=>{const k=d.name.split(' (')[0].toLowerCase();
-   if(seenS.has(k))return false;seenS.add(k);return true;})
-   .sort((a,b)=>(imgFor(b)?1:0)-(imgFor(a)?1:0)).slice(0,9);renderShowcase();restartShow();
-  if(state.group){const g=await api('/api/groups/'+state.group);
-   if(!g.error){addMsg('genie','You joined a group order. Tell me what you want, or tap a dish — yours is checked for your own allergies.');
-    if(g.items?.length)renderGroup(g);}
-   else addMsg('genie','That group link is not open anymore. You can still order for yourself.');}
- }catch(e){$('#showcase').innerHTML='<div class="msg genie">Genie could not reach the kitchen. Refresh in a moment.</div>';}
+ if(innerWidth<640)$('#input').placeholder='Paneer under \u20B9300?';
+ renderChips();renderRecent();refreshHeader();setAuthMode('login');
+ if(state.email)$('#authEmail').value=state.email;
+ if(state.token&&state.account){
+  try{await ensureToken();await enterChat();return;}
+  catch(e){state.token=null;state.account=false;
+   localStorage.removeItem('twiggy_token');localStorage.removeItem('twiggy_account');}}
+ $('#authGate').hidden=false;
 })();
 </script></body></html>

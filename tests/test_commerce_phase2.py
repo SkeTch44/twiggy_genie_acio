@@ -180,3 +180,18 @@ def test_phase1_database_upgrade_invalidates_old_preview(tmp_path, monkeypatch):
     assert service.place_order(u,cid)['error'] == 'cart_changed'
     fresh = service.preview_order(u)['confirmation_id']
     assert 'order_id' in service.place_order(u,fresh)
+
+
+def test_profile_update_keeps_account_and_name():
+    email = f'{uuid4().hex}@example.com'
+    body = {'email': email, 'password': 'example-password-123',
+            'profile': {'name': 'Test User', 'diet': 'veg', 'allergens': [], 'city': 'Delhi', 'budget': 500}}
+    token = client.post('/api/auth/signup', json=body).json()['token']
+    headers = {'Authorization': f'Bearer {token}'}
+    assert client.get('/api/profile', headers=headers).json()['name'] == 'Test User'
+    updated = client.put('/api/profile', headers=headers, json={
+        'name': 'Test User', 'diet': 'jain', 'allergens': ['dairy'], 'city': 'Mumbai', 'budget': 300})
+    assert updated.status_code == 200
+    profile = client.get('/api/profile', headers=headers).json()
+    assert (profile['diet'], profile['allergens'], profile['city'], profile['budget']) == ('jain', ['dairy'], 'Mumbai', 300)
+    assert client.put('/api/profile', json=body['profile']).status_code == 401

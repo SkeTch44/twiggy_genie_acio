@@ -59,6 +59,12 @@ class Store:
             cart = conn.execute(select(db.carts).where(db.carts.c.user_id == user['id']).with_for_update()).mappings().one()
             yield conn, dict(cart)
 
+    def update_profile(self, user, profile):
+        merged = {**Profile.model_validate(profile).model_dump(), 'id': user['id']}
+        with self.engine.begin() as conn:
+            conn.execute(db.users.update().where(db.users.c.id == user['id']).values(profile=merged))
+        return merged
+
     def revoke_token(self, user):
         with self.engine.begin() as conn:
             conn.execute(db.users.update().where(db.users.c.id == user['id']).values(

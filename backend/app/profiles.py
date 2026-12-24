@@ -15,6 +15,7 @@ def normalize_allergen(value):
 
 
 class Profile(BaseModel):
+    name: str = Field(default='', max_length=80)
     diet: Literal['veg', 'jain', 'eggetarian', 'nonveg']
     allergens: list[str] = Field(default_factory=list, max_length=30)
     city: str = 'Delhi'
