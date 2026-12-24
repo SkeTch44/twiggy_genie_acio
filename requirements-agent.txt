@@ -1,0 +1,8 @@
+# Install together with the existing backend.
+-r requirements.txt
+langgraph>=1.0,<2
+langchain-core>=1.0,<2
+langchain-google-genai>=4.0,<5
+langchain-mcp-adapters>=0.3,<1
+# Groq fallback, used only when Gemini rate-limits and GROQ_API_KEY is set.
+langchain-groq>=1.0,<2

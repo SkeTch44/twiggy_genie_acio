@@ -1,18 +1,9 @@
 """Persistent Genie-only state. Commerce mutations still go through MCP."""
 import time
-import os
 from sqlalchemy import delete, select
-from sqlalchemy.engine import make_url
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from . import db
-
-
-def session_url(engine):
-    """ADK DatabaseSessionService requires an async SQLAlchemy driver."""
-    url = make_url(os.environ.get("ADK_SESSION_DATABASE_URL") or engine.url)
-    drivers = {'sqlite': 'sqlite+aiosqlite', 'postgresql': 'postgresql+asyncpg'}
-    return url.set(drivername=drivers[url.get_backend_name()]).render_as_string(hide_password=False)
 
 
 class GenieState:

@@ -34,6 +34,6 @@ The FastAPI process serves everything on one domain:
    link daily during judging.
 
 ## Notes
-- One worker only: ADK turn serialization assumes a single API process.
+- One worker only: LangGraph turn serialization assumes a single API process.
 - SQLite is for local dev; production must use Postgres so tokens, carts and
   orders survive restarts (MCP and REST share the same database).

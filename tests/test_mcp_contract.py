@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 from backend.app import service
-from backend.app.adk_agent import REQUIRED_TOOLS
+from backend.app.langgraph_agent import REQUIRED_TOOLS
 from backend.app.mcp_contract import OUTPUTS, output_schema, validate_output
 
 

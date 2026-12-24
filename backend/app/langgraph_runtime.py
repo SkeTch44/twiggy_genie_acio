@@ -1,32 +1,68 @@
-"""Genie runtime: ADK plans, MCP executes, explicit UI approval commits.
-Durable ADK sessions and SQL approvals; one API worker for turn serialization.
+"""Genie runtime: LangGraph plans, MCP executes, explicit UI approval commits.
+
+Conversation history lives in a LangGraph checkpointer (in-process
+MemorySaver; approvals and episodic memory stay durable in SQL). One API
+worker for turn serialization.
 """
 import asyncio
+import json
 import logging
 import time
-from contextlib import aclosing
-from .adk_agent import create_genie_agent, connection_settings, fallback_model, DISCOVERY_TOOLS
+from .langgraph_agent import (
+    build_graph, build_model, connection_settings, fallback_model,
+    get_mcp_tools, DISCOVERY_TOOLS,
+)
 from .mcp_contract import validate_output
-from .genie_state import GenieState, session_url
+from .genie_state import GenieState
 from . import service
 from starlette.concurrency import run_in_threadpool
 
 log = logging.getLogger(__name__)
-APP_NAME = 'twiggy_genie'
 
 
-def tool_payload(name, response):
-    """Accept only validated structured MCP output, not free-form model text."""
-    if not isinstance(response, dict) or response.get('isError') or response.get('is_error'):
+def tool_payload(name, content):
+    """Accept only validated structured MCP output, not free-form model text.
+
+    langchain-mcp-adapters returns content blocks: [{'type': 'text',
+    'text': '<json>'}]. A plain JSON string is also accepted.
+    """
+    data = None
+    if isinstance(content, dict):
+        data = content.get('structuredContent', content.get('structured_content', content))
+    elif isinstance(content, str):
+        try:
+            data = json.loads(content)
+        except ValueError:
+            return None
+    elif isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get('type') == 'text':
+                try:
+                    data = json.loads(block.get('text') or '')
+                except ValueError:
+                    return None
+                break
+    if not isinstance(data, dict) or data.get('isError') or data.get('is_error'):
         return None
-    data = response.get('structuredContent', response.get('structured_content', response))
     try:
         return validate_output(name, data)
     except (ValueError, TypeError, KeyError):
         return None
 
 
+def _message_text(message) -> str:
+    content = getattr(message, 'content', '')
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return ''.join(block.get('text', '') for block in content
+                       if isinstance(block, dict) and block.get('type') == 'text')
+    return ''
+
+
 class TurnResult:
+    """Accumulates one graph turn into the frontend/evals output contract."""
+
     def __init__(self):
         self.trace = []
         self.reply = ''
@@ -35,35 +71,39 @@ class TurnResult:
         self.usage = {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0}
         self.usage_available = False
 
-    def consume(self, event):
-        for call in event.get_function_calls():
-            if call.name not in DISCOVERY_TOOLS:
-                raise RuntimeError('Unexpected agent tool')
-            self.trace.append({'tool': call.name, 'stage': 'call'})
-            # A potential mutation or new preview invalidates any previous preview.
-            if call.name in ('add_to_cart', 'preview_order'):
-                self.preview = None
-        for response in event.get_function_responses():
-            name = response.name
+    def consume(self, message):
+        kind = getattr(message, 'type', '')
+        if kind == 'ai':
+            for call in getattr(message, 'tool_calls', None) or []:
+                name = call.get('name')
+                if name not in DISCOVERY_TOOLS:
+                    raise RuntimeError('Unexpected agent tool')
+                self.trace.append({'tool': name, 'stage': 'call'})
+                # A potential mutation or new preview invalidates any previous preview.
+                if name in ('add_to_cart', 'preview_order'):
+                    self.preview = None
+            usage = getattr(message, 'usage_metadata', None)
+            if usage:
+                self.usage_available = True
+                for key in self.usage:
+                    self.usage[key] += usage.get(key, 0) or 0
+            text = _message_text(message)
+            if text and not getattr(message, 'tool_calls', None):
+                self.reply = text
+        elif kind == 'tool':
+            name = getattr(message, 'name', '')
             if name not in DISCOVERY_TOOLS:
                 raise RuntimeError('Unexpected tool response')
-            result = tool_payload(name, response.response)
+            result = None
+            if getattr(message, 'status', 'success') != 'error':
+                result = tool_payload(name, message.content)
             ok = result is not None and 'error' not in result
-            self.trace.append({'tool': name, 'stage': 'result', 'ok': ok, **({'error': result['error']} if result and 'error' in result else {})})
+            self.trace.append({'tool': name, 'stage': 'result', 'ok': ok,
+                               **({'error': result['error']} if result and 'error' in result else {})})
             if ok and name in ('add_to_cart', 'view_cart', 'preview_order'):
                 self.cart = {k: result[k] for k in ('restaurant_id', 'items', 'total', 'total_calories_kcal')}
             if ok and name == 'preview_order' and result['within_budget']:
                 self.preview = result
-        usage = getattr(event, 'usage_metadata', None)
-        if usage is not None and not getattr(event, 'partial', False):
-            self.usage_available = True
-            for key, field in [('input_tokens', 'prompt_token_count'), ('output_tokens', 'candidates_token_count'), ('total_tokens', 'total_token_count')]:
-                self.usage[key] += getattr(usage, field, 0) or 0
-        if event.is_final_response() and event.content:
-            parts = event.content.parts or []
-            text = ''.join(p.text or '' for p in parts if not getattr(p, 'thought', False))
-            if text:
-                self.reply = text
 
     def output(self):
         reply = self.reply
@@ -98,43 +138,46 @@ def is_rate_limit_error(exc: BaseException) -> bool:
 MUTATION_TOOLS = frozenset({'add_to_cart', 'preview_order'})
 
 
-async def _run_once(token, user_id, sessions, message, *, emit, memory,
+async def _run_once(token, user_id, checkpointer, message, *, emit, memory,
                     model_override=None):
-    from google.adk.runners import Runner
-    from google.adk.agents.run_config import RunConfig
-    from google.genai import types
-    agent, toolsets = create_genie_agent(token, allow_order=False, memory=memory,
-                                         model_override=model_override)
-    runner = Runner(app_name=APP_NAME, agent=agent, session_service=sessions)
+    from langchain_core.messages import HumanMessage
+    tools, _ = await get_mcp_tools(token)
+    if model_override:
+        model = build_model(model_override, provider='groq')
+    else:
+        _, model_name, _ = connection_settings(token)
+        model = build_model(model_name)
+    graph = build_graph(model, tools, memory=memory, checkpointer=checkpointer)
     result = TurnResult()
+    config = {'configurable': {'thread_id': str(user_id)},
+              'recursion_limit': 40}
     try:
-        session = await sessions.get_session(app_name=APP_NAME, user_id=user_id, session_id='default')
-        if session is None:
-            session = await sessions.create_session(app_name=APP_NAME, user_id=user_id, session_id='default')
-        stream = runner.run_async(user_id=user_id, session_id=session.id,
-                                  new_message=types.Content(role='user', parts=[types.Part(text=message)]),
-                                  run_config=RunConfig(max_llm_calls=8))
-        async with aclosing(stream) as events:
-            async for event in events:
-                previous = len(result.trace)
-                previous_cart = result.cart
-                result.consume(event)
-                if emit:
-                    for entry in result.trace[previous:]:
-                        await emit('tool', entry)
-                    if result.cart is not None and result.cart is not previous_cart:
-                        await emit('cart', result.cart)
+        async for update in graph.astream(
+                {'messages': [HumanMessage(content=message)], 'steps': 0},
+                config=config, stream_mode='updates'):
+            for node_output in update.values():
+                if not isinstance(node_output, dict):
+                    continue
+                for msg in node_output.get('messages') or []:
+                    previous = len(result.trace)
+                    previous_cart = result.cart
+                    result.consume(msg)
+                    if emit:
+                        for entry in result.trace[previous:]:
+                            # Frontend status line listens for stage 'start'.
+                            await emit('tool', {**entry, 'stage': 'start'}
+                                       if entry['stage'] == 'call' else entry)
+                        if result.cart is not None and result.cart is not previous_cart:
+                            await emit('cart', result.cart)
         return result
     except BaseException as exc:
         # Carry the partial trace so the caller can refuse an unsafe retry.
         exc.partial_trace = result.trace
         raise
-    finally:
-        for toolset in toolsets:
-            await toolset.close()
 
 
-async def run_adk_turn(token, user_id, sessions, message, *, emit=None, memory=None):
+async def run_langgraph_turn(token, user_id, checkpointer, message, *,
+                             emit=None, memory=None):
     """Gemini primary; one Groq retry only on rate-limit/overload.
 
     The retry is refused if the failed turn already mutated the cart or
@@ -142,7 +185,7 @@ async def run_adk_turn(token, user_id, sessions, message, *, emit=None, memory=N
     live in the MCP tools, so they hold identically on either provider.
     """
     try:
-        result = await _run_once(token, user_id, sessions, message,
+        result = await _run_once(token, user_id, checkpointer, message,
                                  emit=emit, memory=memory)
         out = result.output()
         out['model_provider'] = 'gemini'
@@ -154,7 +197,7 @@ async def run_adk_turn(token, user_id, sessions, message, *, emit=None, memory=N
         if not fallback or mutated or not is_rate_limit_error(exc):
             raise
         log.warning('Gemini rate-limited; retrying turn on Groq fallback %s', fallback)
-        result = await _run_once(token, user_id, sessions, message,
+        result = await _run_once(token, user_id, checkpointer, message,
                                  emit=emit, memory=memory,
                                  model_override=fallback)
         out = result.output()
@@ -173,8 +216,9 @@ async def place_via_mcp(token, confirmation_id):
 
 
 class GenieRuntime:
-    def __init__(self, sessions=None, run_turn=run_adk_turn, place=place_via_mcp, state=None):
-        self.sessions = sessions
+    def __init__(self, checkpointer=None, run_turn=run_langgraph_turn,
+                 place=place_via_mcp, state=None):
+        self.checkpointer = checkpointer
         self.run_turn = run_turn
         self.place = place
         self.state = state if state is not None else GenieState(service.store.engine)
@@ -186,14 +230,15 @@ class GenieRuntime:
     async def chat(self, token, user_id, message, *, emit=None):
         async with self.lock(user_id):
             await run_in_threadpool(self.state.clear, user_id)
-            if self.sessions is None:
-                from google.adk.sessions import DatabaseSessionService
-                self.sessions = DatabaseSessionService(db_url=session_url(self.state.engine))
+            if self.checkpointer is None:
+                from langgraph.checkpoint.memory import MemorySaver
+                self.checkpointer = MemorySaver()
             start = time.monotonic()
             expiry = time.time() + 240
             memory = await run_in_threadpool(self.state.recall, user_id)
-            out = await asyncio.wait_for(self.run_turn(token, user_id, self.sessions, message,
-                                                       emit=emit, memory=memory), 60)
+            out = await asyncio.wait_for(
+                self.run_turn(token, user_id, self.checkpointer, message,
+                              emit=emit, memory=memory), 60)
             preview = out.get('preview')
             if preview:
                 await run_in_threadpool(self.state.arm, user_id, preview, expiry)

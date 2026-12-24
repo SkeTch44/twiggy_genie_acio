@@ -9,8 +9,6 @@ services:
         sync: false
       - key: GOOGLE_API_KEY
         sync: false
-      - key: GOOGLE_GENAI_USE_VERTEXAI
-        value: "FALSE"
       - key: GENIE_MODEL
         value: gemini-3.5-flash-lite
       # Optional Groq fallback, used only when Gemini rate-limits.

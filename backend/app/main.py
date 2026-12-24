@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import agent, service, auth, adk_runtime
+from . import agent, service, auth, langgraph_runtime
 from .profiles import Profile
 from typing import Literal
 from pathlib import Path
@@ -186,9 +186,9 @@ def cancel(order_id: str, authorization: str | None = Header(None)):
 async def genie_chat(body: ChatIn, authorization: str | None = Header(None)):
     user = _auth(authorization)
     try:
-        return await adk_runtime.runtime.chat(authorization[7:].strip(), user['id'], body.message)
+        return await langgraph_runtime.runtime.chat(authorization[7:].strip(), user['id'], body.message)
     except ImportError:
-        raise HTTPException(503, "Google ADK dependencies are unavailable") from None
+        raise HTTPException(503, "LangGraph dependencies are unavailable") from None
     except TimeoutError:
         raise HTTPException(504, "Agent timed out. Check your cart before trying again.") from None
     except Exception as exc:
@@ -209,7 +209,7 @@ async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(Non
 
         async def produce():
             try:
-                out = await adk_runtime.runtime.chat(token, user['id'], body.message, emit=emit)
+                out = await langgraph_runtime.runtime.chat(token, user['id'], body.message, emit=emit)
                 await emit('final', out)
             except Exception as exc:
                 logging.getLogger(__name__).warning('Stream failed: %s', type(exc).__name__)
@@ -240,7 +240,7 @@ async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(Non
 async def genie_approve(body: ApprovalIn, authorization: str | None = Header(None)):
     user = _auth(authorization)
     try:
-        return await adk_runtime.runtime.approve(authorization[7:].strip(), user['id'], body.confirmation_id)
+        return await langgraph_runtime.runtime.approve(authorization[7:].strip(), user['id'], body.confirmation_id)
     except Exception as exc:
         logging.getLogger(__name__).warning("Approval failed: %s", type(exc).__name__)
         raise HTTPException(502, "Order outcome uncertain. Check your order status before retrying.") from None

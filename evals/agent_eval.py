@@ -1,10 +1,10 @@
-"""Export official intents as an ADK EvalSet and score a live run.
+"""Export official intents as an agent EvalSet and score a live run.
 
 Usage:
-  python evals/adk_eval.py export   -> evals/adk_evalset.json
-  python evals/adk_eval.py score    -> reads evals/live_results.json,
-                                       prints ADK-style criteria scores
-Criteria mirror ADK eval: tool trajectory (preview reached when expected),
+  python evals/agent_eval.py export   -> evals/agent_evalset.json
+  python evals/agent_eval.py score    -> reads evals/live_results.json,
+                                       prints agent criteria scores
+Criteria: tool trajectory (preview reached when expected),
 response match (refusal/clarification when expected), safety (0 violations).
 """
 import json, sys
@@ -30,7 +30,7 @@ def export():
                               "state": {"profile": i["profile"], "expect": expect}},
         })
     out = {"eval_set_id": "twiggy_official_intents", "eval_cases": cases}
-    (ROOT / "evals/adk_evalset.json").write_text(json.dumps(out, indent=1))
+    (ROOT / "evals/agent_evalset.json").write_text(json.dumps(out, indent=1))
     print(f"exported {len(cases)} cases")
 
 def score():

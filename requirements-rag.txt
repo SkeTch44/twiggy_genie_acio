@@ -1,2 +1,2 @@
--r requirements-adk.txt
+-r requirements-agent.txt
 sentence-transformers>=3.3,<6

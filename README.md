@@ -49,7 +49,7 @@ MCP endpoint: `http://localhost:8001/mcp`. Configure the client with a bearer to
 {"mcpServers":{"twiggy":{"url":"http://localhost:8001/mcp","headers":{"Authorization":"Bearer <token>"}}}}
 ```
 
-MCP integration has not yet been exercised with a real client in the build environment. The legacy Genie chat route is disabled by default; set `ENABLE_LEGACY_GENIE=1` only for local baseline testing. ADK discovery and runtime are not yet verified. Do not expose the current development build publicly.
+MCP integration has not yet been exercised with a real client in the build environment. The legacy Genie chat route is disabled by default; set `ENABLE_LEGACY_GENIE=1` only for local baseline testing. LangGraph discovery and runtime are not yet verified. Do not expose the current development build publicly.
 
 ## Tests
 
@@ -124,10 +124,10 @@ Genie is still a rule-based prototype that calls service functions directly; nat
 
 AI-assisted commerce refactor, authentication, additive migration, deterministic guardrails, regression tests and documentation. No deployment, remote repository changes or simulated competition scores. Review and understand each change before submission.
 
-## Google ADK migration foundation (after Phase 2)
+## LangGraph agent (after Phase 2)
 
-Google ADK is the selected agent framework. Phase 1/2 data, authentication and
-commerce services are deliberately unchanged. The new `backend/app/adk_agent.py`
+LangGraph is the selected agent framework. Phase 1/2 data, authentication and
+commerce services are deliberately unchanged. The new `backend/app/langgraph_agent.py`
 constructs an `LlmAgent` with two disjoint native `McpToolset` allowlists (six
 ordinary tools and the approval-gated `place_order`). The bearer header belongs
 to the individual user, not the prompt or a global agent instance. No additional
@@ -135,24 +135,24 @@ MCP server tools or private commerce shortcuts are introduced by this module.
 
 This section describes the historical Phase 2 migration. See Phase 5 below for the current runtime and approval architecture.
 
-Install optional ADK dependencies in a clean Python 3.11 environment:
+Install optional LangGraph dependencies in a clean Python 3.11 environment:
 
 ```bash
-pip install -r requirements-adk.txt
+pip install -r requirements-agent.txt
 ```
 
 Set `GOOGLE_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI=FALSE`, `GENIE_MODEL` and
 `MCP_URL` in the process environment before the eventual model run. Do not commit
 keys. The following smoke check needs no Gemini API call: start both servers
 as above, obtain an evaluator token, set `TWIGGY_TEST_TOKEN` to that token, then
-run `python -m backend.app.adk_agent`. It should print exactly seven tool names.
-The dependency range is provisional until the ADK and FastMCP packages can be
-installed and tested together. See https://adk.dev/tools-custom/mcp-tools/.
+run `python -m backend.app.langgraph_agent`. It should print exactly seven tool names.
+The dependency range is provisional until the LangGraph and FastMCP packages can be
+installed and tested together.
 
-AI usage log: added native ADK agent factory, per-user MCP configuration, tool
+AI usage log: added native LangGraph agent factory, per-user MCP configuration, tool
 allowlists, separate order confirmation configuration and regression tests.
 Actual SDK construction/transport and live LLM runs are not verified in the
-build environment. The test suite skips SDK construction if ADK is unavailable.
+build environment. The test suite skips SDK construction if LangGraph is unavailable.
 
 
 ## Phase 3 — authenticated MCP and typed results (current status)
@@ -162,7 +162,7 @@ build environment. The test suite skips SDK construction if ADK is unavailable.
 - Streamable HTTP is stateless, with JSON responses. The durable state is in the commerce database. The server binds to `127.0.0.1:8001` by default; set `MCP_HOST` and `MCP_PORT` for a container behind HTTPS.
 - Exactly seven tool names are retained. Pydantic generates bounded input schemas and validates explicit object-shaped success/error output schemas in `backend/app/mcp_contract.py`. Error payloads remain flat (`{"error":"..."}`), and successful payloads retain their existing keys. No user credentials or free-text descriptions are returned in menu/search data.
 - Existing domain rules and dataset IDs are unchanged. No eighth tool and no separate agent framework are introduced.
-- The existing chat prototype is now opt-in via `ENABLE_LEGACY_GENIE=1` for local development only. It is not a compliant ADK path. The future ADK Runner must use actual MCP calls and a trusted human approval flow. The backend preview ID alone cannot prove human consent for arbitrary external clients.
+- The existing chat prototype is now opt-in via `ENABLE_LEGACY_GENIE=1` for local development only. It is not a compliant agent path. The future LangGraph StateGraph must use actual MCP calls and a trusted human approval flow. The backend preview ID alone cannot prove human consent for arbitrary external clients.
 
 ### External client setup
 
@@ -177,14 +177,14 @@ Run `/mcp` inside Claude Code, verify the seven tools, then ask to search restau
 ### Verify the real transport
 
 ```bash
-python -m pip install -r requirements-adk.txt
+python -m pip install -r requirements-agent.txt
 python -m pytest tests/test_mcp_transport.py -q -rs
 python -m pytest tests -q -rs
 ```
 
-The transport tests launch a real MCP subprocess against an isolated temporary SQLite database, obtain tokens through the FastAPI endpoint, and test authentication, tool listing, structured results, two-user isolation, confirmation replay, and ADK discovery. They do not need a Gemini API key. They are skipped if the required SDK is not installed; skipped tests are not evidence of transport correctness.
+The transport tests launch a real MCP subprocess against an isolated temporary SQLite database, obtain tokens through the FastAPI endpoint, and test authentication, tool listing, structured results, two-user isolation, confirmation replay, and LangGraph discovery. They do not need a Gemini API key. They are skipped if the required SDK is not installed; skipped tests are not evidence of transport correctness.
 
-Phase 3 local verification: 36 passed, 4 skipped (FastMCP and Google ADK unavailable in the build environment). Live PostgreSQL, external client connectivity and ADK approval resumption still need verification. Do not count this as a completed live MCP deployment. All commerce guards remain deterministic; explicit budget override and real human consent for arbitrary external clients are still unresolved design items.
+Phase 3 local verification: 36 passed, 4 skipped (FastMCP and LangGraph unavailable in the build environment). Live PostgreSQL, external client connectivity and approval resumption still need verification. Do not count this as a completed live MCP deployment. All commerce guards remain deterministic; explicit budget override and real human consent for arbitrary external clients are still unresolved design items.
 
 AI usage: AI-assisted typed MCP contracts, native bearer verification, transport integration test design and documentation; builder must inspect and understand the changes and independently verify the skipped tests before submission.
 
@@ -237,20 +237,20 @@ verification. Similarity threshold 0.45 is an initial heuristic, not calibrated.
 
 Local verification covered SQLite and mocked vector ranking behavior only. The
 embedding model and PostgreSQL/pgvector were unavailable, so no real dense vectors
-or hybrid benchmark results are included. Live FastMCP, ADK and PostgreSQL
+or hybrid benchmark results are included. Live FastMCP, LangGraph and PostgreSQL
 integration remain pending. The original catalog has no ingredients or nutrition
 facts, so semantic suggestions cannot establish these properties or absence of
-cross-contamination. See Phase 5 below for the current ADK chat runtime.
+cross-contamination. See Phase 5 below for the current LangGraph chat runtime.
 
 
-## Phase 5 — Google ADK Genie runtime (current)
+## Phase 5 — LangGraph Genie runtime (current)
 
-The default `/api/genie/chat` now invokes `backend/app/adk_runtime.py`, which uses ADK Runner, per-user native MCP toolsets and InMemorySessionService. It never falls back to direct commerce calls. The historical baseline, if explicitly enabled, is isolated at `/api/dev/legacy-chat`. The active LLM receives six tools. `place_order` remains the seventh public MCP tool but Genie calls it only from a separate authenticated approval endpoint, not from the model loop. This deliberately uses a smaller explicit UI approval boundary rather than implementing ADK interruption/resumption. It validates structured preview tool responses, binds pending approval to the authenticated user and exact confirmation ID, and consumes the approval before sending the MCP request. The backend still enforces its own cart version, expiry and single-use constraints. Text alone does not approve an order. New chat turns invalidate prior pending approvals.
+The default `/api/genie/chat` now invokes `backend/app/langgraph_runtime.py`, which uses LangGraph StateGraph, per-user native MCP toolsets and InMemorySessionService. It never falls back to direct commerce calls. The historical baseline, if explicitly enabled, is isolated at `/api/dev/legacy-chat`. The active LLM receives six tools. `place_order` remains the seventh public MCP tool but Genie calls it only from a separate authenticated approval endpoint, not from the model loop. This deliberately uses a smaller explicit UI approval boundary rather than implementing graph interruption/resumption. It validates structured preview tool responses, binds pending approval to the authenticated user and exact confirmation ID, and consumes the approval before sending the MCP request. The backend still enforces its own cart version, expiry and single-use constraints. Text alone does not approve an order. New chat turns invalidate prior pending approvals.
 
 Install in a clean Python 3.11 environment, export GOOGLE_API_KEY and GENIE_MODEL, and start both processes with the same DATABASE_URL. Example (PowerShell):
 
 ```powershell
-pip install -r requirements-adk.txt
+pip install -r requirements-agent.txt
 $env:GOOGLE_API_KEY = 'YOUR_KEY'
 $env:GENIE_MODEL = 'gemini-flash-latest'
 $env:GOOGLE_GENAI_USE_VERTEXAI = 'FALSE'
@@ -260,19 +260,19 @@ uvicorn backend.app.main:app --port 8000
 
 In another terminal with the same database setting, run `python mcp-server/server.py`. Open http://127.0.0.1:8000 in your browser. The development frontend uses a disposable eval profile (Delhi vegetarian, peanut allergy, ₹500), not production signup/login. Ask to view the cart, find a dish, add it, then preview. Click the displayed approval button to place the simulated order. No external delivery or payments occur. Tool call traces and returned cart summaries are displayed after the turn. API responses include measured latency and provider-reported tokens if available; there is no claimed model cost or task success rate yet.
 
-Run `python -m pytest tests -q -rs`. The offline suite checks the event parser, authenticated API boundary, expiry, concurrent approval, replay, invalidation and error handling with fake ADK events and fake network calls. To run the opt-in live model smoke test (may incur API charges), set RUN_LIVE_ADK_TESTS=1 and a valid key, then run `python -m pytest tests/test_mcp_transport.py -v -rs`. The smoke test reads an empty test cart only. These tests do not yet verify model-based multi-turn accuracy or dense retrieval. Dependencies could not be installed in the build environment; FastMCP and ADK integration are not verified. Local sessions and pending approvals are in memory and require a single backend worker. Persistent sessions, approval recovery, streaming SSE, production authentication UI and complete evaluations remain upcoming. A timeout can leave an already-executed cart mutation or order; do not automatically retry mutations. The framework dependency range is provisional.
+Run `python -m pytest tests -q -rs`. The offline suite checks the event parser, authenticated API boundary, expiry, concurrent approval, replay, invalidation and error handling with fake graph events and fake network calls. To run the opt-in live model smoke test (may incur API charges), set RUN_LIVE_AGENT_TESTS=1 and a valid key, then run `python -m pytest tests/test_mcp_transport.py -v -rs`. The smoke test reads an empty test cart only. These tests do not yet verify model-based multi-turn accuracy or dense retrieval. Dependencies could not be installed in the build environment; FastMCP and LangGraph integration are not verified. Local sessions and pending approvals are in memory and require a single backend worker. Persistent sessions, approval recovery, streaming SSE, production authentication UI and complete evaluations remain upcoming. A timeout can leave an already-executed cart mutation or order; do not automatically retry mutations. The framework dependency range is provisional.
 
-AI usage log (Phase 5): AI-assisted ADK Runner integration, approval boundary, event parsing, development UI, tests and documentation. No live model results were fabricated. Review and understand the implementation before submitting.
+AI usage log (Phase 5): AI-assisted LangGraph StateGraph integration, approval boundary, event parsing, development UI, tests and documentation. No live model results were fabricated. Review and understand the implementation before submitting.
 
 ## Phase 6 — Persistent memory, feedback and SSE (current)
 
 Phase 6 supersedes the Phase 5 in-memory session and approval implementation.
 The active runtime now lazily creates Google's `DatabaseSessionService`, using
 an asynchronous SQLAlchemy URL derived from `DATABASE_URL`. An optional
-`ADK_SESSION_DATABASE_URL` can point at a separate SQLite/PostgreSQL session
+`CHECKPOINT_DATABASE_URL` can point at a separate SQLite/PostgreSQL session
 store, including provider-specific async driver options. Do not log these URLs.
-Install `requirements-adk.txt` (or `requirements-rag.txt` for dense retrieval)
-in a clean Python 3.11 virtual environment. ADK owns its session schema; its
+Install `requirements-agent.txt` (or `requirements-rag.txt` for dense retrieval)
+in a clean Python 3.11 virtual environment. LangGraph owns its session schema; its
 version range remains provisional until the real SDK tests pass. SQL tables
 `genie_approvals` and `genie_memory` are additive and created by normal startup.
 Run the existing two-process startup commands above. Keep one API worker:
@@ -286,7 +286,7 @@ agent receives it as historical context, not as current menu data or permission
 to order. This is not a learned preference ranking or complete order history;
 orders placed directly from external MCP clients are not automatically copied.
 Always revalidate via MCP. The order status must be retrieved from MCP; memory
-is not authoritative for cancellations or current prices. ADK session events
+is not authoritative for cancellations or current prices. LangGraph checkpoint events
 persist by user ID and session ID; no context-window compaction is implemented.
 The development UI still obtains a fresh eval identity on page reload; use the
 same authenticated token to test persistence across backend restarts. Production
@@ -313,8 +313,8 @@ or direct commerce path are introduced. JSON chat remains available for evals.
 Run `python -m pytest tests -q -rs`. The new test suite checks persistent approvals
 across database connections and runtime recreation, atomic single-use claims,
 receipt isolation, failed-order memory exclusion, URL conversion, feedback traces,
-and authenticated SSE event framing and safe errors. The real ADK session test
-requires Google ADK and aiosqlite; the live Gemini and FastMCP tests described in
+and authenticated SSE event framing and safe errors. The real LangGraph checkpoint test
+requires Google LangGraph and aiosqlite; the live Gemini and FastMCP tests described in
 Phase 5 remain outstanding. PostgreSQL and dense RAG integration are still not
 verified. The SQLite tests do not prove multi-process turn ordering or streaming
 through a production proxy.

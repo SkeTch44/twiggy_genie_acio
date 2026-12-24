@@ -58,11 +58,11 @@
 - [ ] Semantic retrieval verification
 - [ ] Hybrid RAG comparative evaluation
 
-## Phase 5 — Google ADK Agent
-- [x] Google ADK agent factory
+## Phase 5 — LangGraph Agent
+- [x] Google LangGraph agent factory
 - [x] Gemini model configuration
-- [x] ADK Runner
-- [x] ADK McpToolset
+- [x] LangGraph StateGraph
+- [x] langchain-mcp-adapters MultiServerMCPClient
 - [x] Context engineering
 - [x] Dynamic tool selection
 - [x] Agent execution limits
@@ -76,7 +76,7 @@
 - [x] Live prompt injection evaluation (in 40-intent run, 0 violations)
 
 ## Phase 6 — Memory, Feedback & Streaming
-- [x] ADK DatabaseSessionService
+- [x] LangGraph MemorySaver checkpointer
 - [x] Episodic order memory
 - [x] User-isolated memory
 - [x] Persistent approval state
@@ -110,7 +110,7 @@
 - [x] Guardrail unit tests
 - [x] Retrieval baseline evaluation
 - [x] Agent runtime simulation tests
-- [x] ADK Eval integration (evals/adk_eval.py EvalSet export + scoring)
+- [x] Agent Eval integration (evals/agent_eval.py EvalSet export + scoring)
 - [x] Execute all 40 intents using live agent
 - [x] End-to-end task success rate (evals/EVALS.md)
 - [x] Actual guardrail violation measurement (0)

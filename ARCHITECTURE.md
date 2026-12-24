@@ -49,13 +49,13 @@ The small static catalog is cached on startup; changes to catalog data require r
 - The hard budget cap and no-known-allergen policy are independent of the model. Missing or unsupported allergen categories cannot be verified and are rejected. Empty dataset allergen lists are not a real-world cross-contact guarantee.
 - Seven MCP names retained, but transport tests, typed output schemas, actual Genie MCP calls, explicit user consent, Hybrid RAG, agent runtime, deployment and final evaluation remain future phases. The status simulator is read-driven, not a scheduled worker.
 
-## Selected agent runtime: Google ADK
+## Selected agent runtime: LangGraph
 
-Target: Genie UI -> authenticated FastAPI chat handler -> ADK Runner / per-user
+Target: Genie UI -> authenticated FastAPI chat handler -> LangGraph StateGraph / per-user
 SessionService -> native McpToolset (Streamable HTTP) -> existing FastMCP server
 -> commerce service and deterministic policies -> PostgreSQL. External clients
 enter at the same MCP server. Hybrid RAG will live inside catalog search, not in
-the model's authorization logic. ADK confirmation is an additional Genie-side
+the model's authorization logic. UI approval is an additional Genie-side
 approval boundary; backend preview/confirmation validation remains required.
 
 The migration foundation adds an agent factory with a distinct approval-gated
@@ -63,12 +63,12 @@ place_order toolset. It is not wired into the active chat endpoint. The final
 runtime must bind sessions to authenticated user IDs, handle actual approval
 responses outside the model, close connections, and never fall back silently to
 the legacy direct-service agent. No changes to the Phase 1/2 database schema or
-commerce behavior are needed for selecting ADK.
+commerce behavior are needed for selecting LangGraph.
 
 
 ## Phase 3 — MCP boundary
 
-The selected FastMCP runtime owns JSON-RPC and Streamable HTTP. It verifies opaque tokens against the shared commerce database through `TwiggyTokenVerifier`. The seven tool functions recheck identity and call the existing service functions. `mcp_contract.py` validates success and error outputs, preserving the flat JSON keys; no model-generated credentials or user ID are accepted. The stateless transport avoids maintaining per-user MCP session state. The old Genie chat route is disabled unless the developer explicitly enables it; the ADK factory remains the foundation for the next agent integration phase. This prevents accidental reliance on the non-MCP prototype by default. Transport tests exist but require installed SDKs; no live deployment was verified.
+The selected FastMCP runtime owns JSON-RPC and Streamable HTTP. It verifies opaque tokens against the shared commerce database through `TwiggyTokenVerifier`. The seven tool functions recheck identity and call the existing service functions. `mcp_contract.py` validates success and error outputs, preserving the flat JSON keys; no model-generated credentials or user ID are accepted. The stateless transport avoids maintaining per-user MCP session state. The old Genie chat route is disabled unless the developer explicitly enables it; the LangGraph factory remains the foundation for the next agent integration phase. This prevents accidental reliance on the non-MCP prototype by default. Transport tests exist but require installed SDKs; no live deployment was verified.
 
 ## Phase 4 retrieval boundary
 
@@ -88,21 +88,21 @@ build and integration check. No additional service or agent framework is needed.
 ## Phase 5 — active agent runtime
 
 ```
-Genie UI -> authenticated /api/genie/chat -> ADK Runner -> six MCP tools
+Genie UI -> authenticated /api/genie/chat -> LangGraph StateGraph -> six MCP tools
 Genie UI -> explicit approval endpoint -> MCP place_order (seventh tool)
 External MCP clients --------------------> same seven-tool server
 MCP -> service/guardrails -> shared database
 ```
 
-The model does not receive an order-placement tool in the active runtime. Only a successful structured preview event can arm the user-bound, short-lived approval; the authenticated approval request consumes it once before network I/O. The backend independently revalidates the cart. ADK InMemorySessionService stores conversation events by authenticated user ID, and each turn creates a separate bearer-authenticated toolset. A fixed pool of asyncio locks serializes requests locally. Eight model calls and a 60-second chat timeout bound execution; no application-level automatic retries are added. The UI uses textContent rather than interpreting model HTML. This is a single-process development design; persistence, streaming, recovery, and live integration testing remain pending. The historical agent-factory discovery function still checks all seven tools but is not the active chat path.
+The model does not receive an order-placement tool in the active runtime. Only a successful structured preview event can arm the user-bound, short-lived approval; the authenticated approval request consumes it once before network I/O. The backend independently revalidates the cart. LangGraph MemorySaver checkpointer stores conversation events by authenticated user ID, and each turn creates a separate bearer-authenticated toolset. A fixed pool of asyncio locks serializes requests locally. Eight model calls and a 60-second chat timeout bound execution; no application-level automatic retries are added. The UI uses textContent rather than interpreting model HTML. This is a single-process development design; persistence, streaming, recovery, and live integration testing remain pending. The historical agent-factory discovery function still checks all seven tools but is not the active chat path.
 
 ## Phase 6 — durable Genie state and streaming
 
 ```
-Browser -> authenticated POST chat/stream -> GenieRuntime -> ADK Runner -> MCP
-         <- tool/cart/final/error events <- validated ADK events
+Browser -> authenticated POST chat/stream -> GenieRuntime -> LangGraph StateGraph -> MCP
+         <- tool/cart/final/error events <- validated graph events
                     |                       |
-                    |                       +-- ADK DatabaseSessionService
+                    |                       +-- LangGraph MemorySaver checkpointer
                     +-- GenieState (SQL approval + last successful receipt)
 Browser -> approve -> atomic SQL claim -> MCP place_order -> receipt memory
 ```
@@ -111,7 +111,7 @@ The two new application tables are keyed by authenticated user ID. GenieState
 stores the validated preview snapshot and wall-clock expiry; DELETE RETURNING
 claims it exactly once across connections. The commerce database still enforces
 cart version, price and confirmation checks. A successful placement stores a
-bounded historical receipt as a convenience, never as authorization. ADK owns
+bounded historical receipt as a convenience, never as authorization. LangGraph owns
 session state, not custom transcript plumbing. The existing local lock pool
 requires a single API worker; database atomic approval claims do not serialize
 entire agent turns across workers. Session persistence does not imply context

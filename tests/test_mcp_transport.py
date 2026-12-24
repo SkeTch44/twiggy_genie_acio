@@ -11,7 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from backend.app.main import app
-from backend.app.adk_agent import REQUIRED_TOOLS
+from backend.app.langgraph_agent import REQUIRED_TOOLS
 
 
 @pytest.fixture(scope='module')
@@ -96,21 +96,21 @@ def test_real_mcp_order_and_isolation(mcp_url):
     asyncio.run(run())
 
 
-def test_adk_discovers_real_mcp_tools(mcp_url, monkeypatch):
-    pytest.importorskip('google.adk')
-    from backend.app.adk_agent import discover_tools
+def test_langgraph_discovers_real_mcp_tools(mcp_url, monkeypatch):
+    pytest.importorskip('langchain_mcp_adapters')
+    from backend.app.langgraph_agent import discover_tools
     monkeypatch.setenv('MCP_URL', mcp_url)
     assert set(asyncio.run(discover_tools(new_token()))) == REQUIRED_TOOLS
 
 
-def test_live_adk_chat_smoke(mcp_url, monkeypatch):
+def test_live_langgraph_chat_smoke(mcp_url, monkeypatch):
     """Opt-in model call against disposable test data; never places an order."""
-    if os.getenv('RUN_LIVE_ADK_TESTS') != '1':
-        pytest.skip('Set RUN_LIVE_ADK_TESTS=1 to enable the paid model smoke test')
-    pytest.importorskip('google.adk')
+    if os.getenv('RUN_LIVE_AGENT_TESTS') != '1':
+        pytest.skip('Set RUN_LIVE_AGENT_TESTS=1 to enable the paid model smoke test')
+    pytest.importorskip('langchain_mcp_adapters')
     if not (os.getenv('GOOGLE_API_KEY') or os.getenv('GEMINI_API_KEY')):
         pytest.skip('Gemini credentials not configured')
-    from backend.app.adk_runtime import GenieRuntime
+    from backend.app.langgraph_runtime import GenieRuntime
     from backend.app import service
     monkeypatch.setenv('MCP_URL', mcp_url)
     token = new_token()
