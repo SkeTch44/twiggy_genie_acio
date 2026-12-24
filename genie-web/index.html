@@ -238,6 +238,53 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .tl-item.now::before{background:var(--yellow);box-shadow:0 0 0 3px #171717;animation:pulse 1.2s infinite}
 .tl-item b{display:block;font-size:15px}.tl-item span{color:var(--muted);font-size:13px}
 @media(max-width:760px){.gallery .foodcard{flex-basis:80%}.widget .row{flex-wrap:wrap}.widget label{width:auto}}
+
+/* ---------- clean pass: whitespace, one hierarchy, less clutter ---------- */
+:root{--shadow:0 12px 32px rgba(0,0,0,.08);--shadow-sm:0 4px 16px rgba(0,0,0,.05)}
+#rail{gap:8px;padding:26px 20px;border-right:1px solid var(--line)}
+.logo-card{border:0;box-shadow:none;padding:4px 6px 14px;border-radius:0}
+.logo-sub{margin:6px 0 16px}
+.rail-card{background:none;border:0;border-radius:0;padding:12px 0;border-top:1px solid var(--line)}
+.navitem{padding:9px 8px;border-radius:10px;font-size:14px}
+.navitem:hover{background:#F7F7F7}
+.recent{padding:6px 8px;font-size:13px;color:var(--muted)}
+.recent:hover{background:#F7F7F7}
+.rail-card h4{margin:0 8px 8px;font-size:11px;text-transform:uppercase;letter-spacing:.09em}
+.taste-card{background:#FFF7CC;box-shadow:none;border-radius:18px;padding:16px}
+.taste-card button{width:auto;padding:9px 16px}
+#thread{padding:44px 48px 30px}
+#threadTitle{font-size:clamp(28px,3.4vw,38px);margin:0 0 30px}
+#chat,#idle{gap:20px}
+.msg{box-shadow:none;font-size:15px;padding:12px 16px}
+.msg.genie{background:#F7F7F7;border:0}
+.msg.user{box-shadow:none}
+.suggest,.showcase-row{gap:20px}
+.foodcard{min-height:340px;border-radius:20px;box-shadow:var(--shadow-sm)}
+.foodcard .specs{top:12px;left:12px;right:12px;gap:6px}
+.spec{padding:5px 9px;font-size:11.5px;background:rgba(0,0,0,.45)}
+.foodcard .meta{padding:18px}
+.foodcard .dishname{font-size:22px}
+.foodcard .from{font-size:12.5px;opacity:.9}
+.foodcard .price b{font-size:21px}
+.orderbtn{padding:10px 18px;box-shadow:none}
+.card{border-radius:20px;padding:26px 28px;box-shadow:var(--shadow-sm)}
+.widget{box-shadow:none;border-radius:18px;padding:18px 20px}
+#composerWrap{padding:14px 48px 24px}
+#composer{border-radius:22px;box-shadow:var(--shadow-sm);padding:14px 14px 10px 20px}
+.cchip{background:#fff;border:1px solid var(--line);padding:7px 12px;font-weight:500}
+.cchip:hover{background:var(--yellow);border-color:var(--yellow)}
+.iconbtn{background:#F7F7F7}
+.fchip{border:1px solid var(--line);font-weight:500;padding:8px 13px}
+.gallery{gap:20px}
+.gallery .foodcard{min-height:340px}
+@media(max-width:760px){
+ #thread{padding:22px 18px 20px}
+ #threadTitle{margin-bottom:22px}
+ #composerWrap{padding:10px 12px 16px}
+ .foodcard{min-height:330px}
+ .msg{max-width:88%}
+}
+
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -317,9 +364,16 @@ function humanReason(r){if(!r)return'Not for you';
  return String(r).replace(/guardrail/gi,'safety').replace(/checkout/gi,'order')
   .replace(/confirmation[_ ]?id/gi,'review').replace(/\bMCP\b/g,'Genie');}
 function cleanReply(t){return humanReason(t||'').replace(/\btool call(s)?\b/gi,'step');}
-async function api(path,opts={}){
- const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',
-  ...(state.token?{Authorization:'Bearer '+state.token}:{}),...(opts.headers||{})}});
+async function api(path,opts={},retry=1){
+ let r;
+ try{
+  r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',
+   ...(state.token?{Authorization:'Bearer '+state.token}:{}),...(opts.headers||{})}});
+ }catch(e){
+  if(retry>0&&(!opts.method||opts.method==='GET')){
+   await new Promise(res=>setTimeout(res,900));return api(path,opts,retry-1);}
+  throw new Error('Could not reach Genie just now. Check your connection and tap again — your plate is safe.');
+ }
  let out={};try{out=await r.json();}catch(e){}
  if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:'Something went wrong. Try again.');
  return out;
@@ -359,13 +413,11 @@ function bannerHTML(d,idx=0){
  return `<article class="foodcard" style="animation-delay:${idx*70}ms">
   <div class="art">${art}</div><div class="shade"></div>
   <div class="specs"><span class="spec safe">Safe for you${a.length?' · no '+esc(a[0]):''}</span>
-   <span class="spec">${d.calories_kcal??'—'} kcal</span><span class="spec">${d.protein_g??'—'}g protein</span>
-   ${d.rating?`<span class="spec">★ ${Number(d.rating).toFixed(1)}</span>`:''}
-   ${d.eta_min?`<span class="spec">${d.eta_min} min</span>`:''}
-   <span class="spec">${veg}${d.jain_friendly?' · Jain friendly':''}</span></div>
+   <span class="spec">${d.calories_kcal??'—'} kcal</span>
+   ${d.rating?`<span class="spec">★ ${Number(d.rating).toFixed(1)}</span>`:''}</div>
   <div class="meta">
    <div class="dishname">${esc(d.name)}</div>
-   <div class="from">${esc(d.restaurant_name||'')} · ${esc(state.profile.city)}</div>
+   <div class="from">${esc(d.restaurant_name||'')}${d.eta_min?' · '+d.eta_min+' min':''} · ${veg}${d.jain_friendly?' · Jain':''}</div>
    <div class="foot"><button class="orderbtn" type="button" data-order="${esc(d.id)}">Order it</button>
     <div class="price">from <b>${money(d.price)}</b></div></div>
   </div></article>`;
@@ -519,9 +571,11 @@ async function suggestFor(text){
 }
 async function streamChat(message){
  await ensureToken();setStatus('Genie is thinking…');
- const r=await fetch('/api/genie/chat/stream',{method:'POST',
+ let r;
+ try{r=await fetch('/api/genie/chat/stream',{method:'POST',
   headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},
-  body:JSON.stringify({message})});
+  body:JSON.stringify({message})});}
+ catch(e){throw new Error('Could not reach Genie just now. Check your connection and try again — or tap a chip below.');}
  if(!r.ok||!r.body)throw new Error('Genie is unavailable right now. Your plate is safe — try again in a moment.');
  const reader=r.body.getReader(),dec=new TextDecoder();let buf='',final=null;
  while(true){const{value,done}=await reader.read();if(done)break;
