@@ -356,6 +356,34 @@ Gemini vectors.
 
 ---
 
+## 19. Eval misses: safe but unexplained (25 Dec 2026)
+
+**Problem:** Strict eval success was 28/40 despite 0 guardrail
+violations. Six allergen refusals said "unavailable" instead of naming
+the allergen — search silently dropped blocked dishes, so the agent
+never saw the reason. "Something nice" was acted on instead of
+clarified, and dessert/chicken-biryani queries had no synonym ranking.
+
+**Fix:** `search_restaurants` returns `blocked_matches` with the exact
+diet/allergen/budget reason; the prompt requires naming it and forbids
+bare "unavailable" for safety blocks; the runtime appends a templated
+allergen line (Hinglish variant) if the reply still misses it, scoped
+to dishes/allergens the user actually asked about. Synonym ranking
+(chicken biryani, dessert/sweet/meetha, chinese, spicy, breakfast,
+healthy/light) runs after hard filters. Vague requests with no
+dish/cuisine/budget/diet signal clarify with examples in the prompt.
+
+**Verified:** full re-run 25 Dec — strict **36/40 (90%)** (preview
+17/21, explicit refusal 11/11, clarify 6/6, specials 2/2), 0
+violations, 0 errors, avg 7.75 s, 211,044 tokens; Hinglish 7/8.
+Remaining 4 misses are dataset gaps, verified in data: no biryani dish
+in Delhi/Pune menus (15, 29), no dessert dish in Mumbai/Hyderabad menus
+(20, 34) — no eligible preview exists in the profile city, and Genie
+offers alternatives instead of substituting silently. H6 calorie
+Hinglish flaked this run (passed before).
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

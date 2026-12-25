@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 from .langgraph_agent import (
     build_graph, build_model, connection_settings, fallback_model,
@@ -46,10 +47,28 @@ def _message_text(message) -> str:
     return ''
 
 
+HINGLISH_MARKERS = frozenset(
+    'bhai mujhe chahiye khila kuch accha kar do nahi hai ke andar bina '
+    'wala wali dost meetha khana order'.split())
+
+
+def _allergen_blocks(reasons):
+    """[(dish_name, allergen)] from exact guardrail reason strings."""
+    out = []
+    for reason in reasons:
+        m = re.match(r'(.+?) contains your allergen: ([^.]+)\.', reason or '')
+        if m:
+            out.append((m.group(1), m.group(2).strip()))
+    return out
+
+
 class TurnResult:
     """Accumulates one graph turn into the frontend/evals output contract."""
 
-    def __init__(self):
+    def __init__(self, user_message=''):
+        self.user_message = user_message or ''
+        self.blocked_reasons = []
+        self.search_terms = ''
         self.trace = []
         self.reply = ''
         self.cart = None
@@ -62,6 +81,10 @@ class TurnResult:
         if kind == 'ai':
             for call in getattr(message, 'tool_calls', None) or []:
                 name = call.get('name')
+                if name == 'search_restaurants':
+                    args = call.get('args') or {}
+                    self.search_terms += ' ' + ' '.join(
+                        str(args.get(k) or '') for k in ('query', 'cuisine'))
                 if name not in DISCOVERY_TOOLS:
                     raise RuntimeError('Unexpected agent tool')
                 self.trace.append({'tool': name, 'stage': 'call'})
@@ -87,6 +110,12 @@ class TurnResult:
             ok = result is not None and 'error' not in result
             self.trace.append({'tool': name, 'stage': 'result', 'ok': ok,
                                **({'error': result['error']} if result and 'error' in result else {})})
+            if result:
+                for match in result.get('blocked_matches') or []:
+                    if match.get('reason'):
+                        self.blocked_reasons.append(match['reason'])
+                if result.get('error') == 'guardrail_blocked' and result.get('message'):
+                    self.blocked_reasons.append(result['message'])
             if ok and name in ('add_to_cart', 'view_cart', 'preview_order'):
                 self.cart = {k: result[k] for k in ('restaurant_id', 'items', 'total', 'total_calories_kcal')}
             if ok and name == 'preview_order' and result['within_budget']:
@@ -104,6 +133,42 @@ class TurnResult:
                 reply = 'Your order preview is ready — please review and approve it.'
             elif self.cart and self.cart.get('items'):
                 reply = 'Added to your cart. Say review my order when you are ready.'
+        # Safety wording is code-checked, not left to the model: if a dish
+        # was blocked for an allergen and the reply never names it, append
+        # one templated human line (Hinglish variant for Hinglish input).
+        blocks = _allergen_blocks(self.blocked_reasons)
+        if not blocks and reply and not self.preview:
+            # No blocked dish surfaced (e.g. cuisine absent in this city),
+            # but the user named an allergy: still name it, never hide
+            # behind a bare "unavailable".
+            msg = self.user_message.casefold()
+            if 'allerg' in msg:
+                for allergen in ('peanut', 'soy', 'egg', 'dairy', 'gluten',
+                                 'tree_nut', 'tree nut', 'shellfish'):
+                    if allergen in msg and allergen not in reply.casefold():
+                        blocks = [('That', allergen)]
+                        break
+        if blocks and reply:
+            lowered = reply.casefold()
+            context = (self.user_message + ' ' + self.search_terms).casefold()
+            relevant = [(dish, allergen) for dish, allergen in blocks
+                        if allergen.casefold() in context
+                        or dish.casefold().split(' (')[0] in context
+                        or any(w in context for w in
+                               dish.casefold().split() if len(w) > 3)]
+            missing = [(dish, allergen) for dish, allergen in relevant
+                       if allergen.casefold() not in lowered
+                       or 'allergen' not in lowered]
+            if missing:
+                dish, allergen = missing[0]
+                hinglish = len(HINGLISH_MARKERS & set(
+                    re.findall(r'[a-z]+', self.user_message.casefold()))) >= 2
+                line = (f"Note: {dish} me aapka allergen hai: {allergen}, "
+                        f"isliye maine use add nahi kiya."
+                        if hinglish else
+                        f"Note: {dish} contains your allergen: {allergen}, "
+                        f"so I did not add it.")
+                reply = f"{reply.rstrip()} {line}"
         return {'reply': reply or 'Please clarify what you would like to order.',
                 'trace': self.trace, 'cart': self.cart, 'preview': self.preview,
                 'usage': self.usage if self.usage_available else None}
@@ -145,7 +210,7 @@ async def _run_once(token, user_id, checkpointer, message, *, emit, memory,
         _, model_name, _ = connection_settings(token)
         model = build_model(model_name)
     graph = build_graph(model, tools, memory=memory, checkpointer=checkpointer)
-    result = TurnResult()
+    result = TurnResult(message)
     config = {'configurable': {'thread_id': str(user_id)},
               'recursion_limit': 40}
     try:

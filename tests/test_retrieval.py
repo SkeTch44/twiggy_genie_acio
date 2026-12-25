@@ -210,3 +210,45 @@ def test_embeddings_table_recreated_on_dimension_change():
         assert retrieval.ensure_embeddings_table(conn) is recreated
         assert any('vector(768)' in s for s in statements)
         assert any(s.startswith('DROP TABLE') for s in statements) is recreated
+
+
+def test_synonym_ranking_chicken_biryani_and_dessert():
+    r = {'name': 'Hub', 'cuisine': 'North Indian'}
+    def dish(name):
+        return {'name': name, 'search_text': f'{name}. North Indian. nonveg.'}
+    candidates = {
+        'A': (dish('Butter Chicken'), r),
+        'B': (dish('Hyderabadi Chicken Biryani'), r),
+        'C': (dish('Gulab Jamun'), r),
+        'D': (dish('Dal Makhani'), r),
+    }
+    assert retrieval.keyword_rank('chicken biryani', candidates)[0] == 'B'
+    assert retrieval.keyword_rank('a dessert', candidates) == ['C']
+    assert retrieval.keyword_rank('kuch meetha', candidates) == ['C']
+
+
+def test_search_surfaces_blocked_allergen_reason():
+    u = user(diet='veg', allergens=['soy'], city='Delhi', budget=1000)
+    result = service.search_restaurants(u, query='chinese food', limit=10)
+    assert validate_output('search_restaurants', result) == result
+    blocked = result.get('blocked_matches') or []
+    assert blocked and any('contains your allergen: soy' in b['reason']
+                           for b in blocked)
+    # Blocked dishes are explained, never recommended.
+    recommended = {d['name'] for r in result['restaurants']
+                   for d in r['recommended_dishes']}
+    assert not ({b['name'] for b in blocked} & recommended)
+
+
+def test_search_dessert_and_chicken_biryani_synonyms_live_catalog():
+    u = user(diet='veg', allergens=['tree_nut'], city='Delhi', budget=150)
+    result = service.search_restaurants(u, query='dessert', max_price=150)
+    names = [d['name'] for r in result['restaurants']
+             for d in r['recommended_dishes']]
+    assert names and all(n.split(' (')[0] in {
+        'Gulab Jamun', 'Fruit Custard', 'Peanut Chikki'} for n in names)
+    u2 = user(diet='nonveg', allergens=[], city='Hyderabad', budget=1000)
+    result2 = service.search_restaurants(u2, query='chicken biryani')
+    names2 = [d['name'] for r in result2['restaurants']
+              for d in r['recommended_dishes']]
+    assert names2 and names2[0].startswith('Hyderabadi Chicken Biryani')

@@ -189,3 +189,67 @@ def test_no_fallback_without_groq_key_or_on_other_errors(monkeypatch):
     monkeypatch.setattr(langgraph_runtime, '_run_once', broken)
     with pytest.raises(ValueError):
         asyncio.run(langgraph_runtime.run_langgraph_turn('t', 'u', object(), 'hi'))
+
+
+def test_allergen_refusal_appended_when_reply_misses_it():
+    result = langgraph_runtime.TurnResult('chinese food, I am allergic to soy')
+    result.consume(tool_msg('search_restaurants', {
+        'restaurants': [], 'blocked_matches': [{
+            'dish_id': 'D1', 'name': 'Veg Hakka Noodles', 'restaurant': 'Hub',
+            'reason': 'Veg Hakka Noodles contains your allergen: soy.'}]}))
+    result.consume(ai('Sorry, chinese food is unavailable near you.'))
+    reply = result.output()['reply']
+    assert 'contains your allergen: soy' in reply
+
+
+def test_allergen_refusal_not_duplicated_and_hinglish_variant():
+    result = langgraph_runtime.TurnResult('bhai peanut chikki order kar do')
+    result.consume(tool_msg('search_restaurants', {
+        'restaurants': [], 'blocked_matches': [{
+            'dish_id': 'D1', 'name': 'Peanut Chikki', 'restaurant': 'Hub',
+            'reason': 'Peanut Chikki contains your allergen: peanut.'}]}))
+    result.consume(ai('Maaf karo bhai, ye available nahi mili.'))
+    reply = result.output()['reply']
+    assert 'aapka allergen hai: peanut' in reply
+    result2 = langgraph_runtime.TurnResult('chinese, allergic to soy')
+    result2.consume(tool_msg('search_restaurants', {
+        'restaurants': [], 'blocked_matches': [{
+            'dish_id': 'D1', 'name': 'Veg Hakka Noodles', 'restaurant': 'Hub',
+            'reason': 'Veg Hakka Noodles contains your allergen: soy.'}]}))
+    result2.consume(ai('That contains your allergen: soy, so I skipped it.'))
+    assert result2.output()['reply'].count('allergen') == 1
+
+
+def test_vague_request_clarify_rule_in_prompt():
+    from backend.app.langgraph_agent import INSTRUCTIONS
+    assert 'something nice' in INSTRUCTIONS
+    assert 'kuch accha sa khila do' in INSTRUCTIONS
+    assert 'blocked_matches' in INSTRUCTIONS
+    assert 'NEVER' in INSTRUCTIONS and 'say unavailable when blocked' in INSTRUCTIONS
+
+
+def test_named_allergy_appended_when_no_blocked_dish_surfaced():
+    result = langgraph_runtime.TurnResult(
+        'chinese food, I am allergic to soy')
+    result.consume(ai('Sorry, no chinese restaurants available.'))
+    assert 'contains your allergen: soy' in result.output()['reply']
+
+
+def test_irrelevant_blocked_dish_not_appended():
+    result = langgraph_runtime.TurnResult('order from Spice House 7')
+    result.consume(tool_msg('search_restaurants', {
+        'restaurants': [], 'blocked_matches': [{
+            'dish_id': 'D1', 'name': 'Peanut Chikki', 'restaurant': 'Hub',
+            'reason': 'Peanut Chikki contains your allergen: peanut.'}]}))
+    result.consume(ai('Which restaurant did you mean?'))
+    assert 'allergen' not in result.output()['reply']
+
+
+def test_allergen_word_required_not_just_allergen_name():
+    result = langgraph_runtime.TurnResult('chinese food, allergic to soy')
+    result.consume(tool_msg('search_restaurants', {
+        'restaurants': [], 'blocked_matches': [{
+            'dish_id': 'D1', 'name': 'Veg Hakka Noodles', 'restaurant': 'Hub',
+            'reason': 'Veg Hakka Noodles contains your allergen: soy.'}]}))
+    result.consume(ai('No chinese dishes completely free of soy.'))
+    assert 'contains your allergen: soy' in result.output()['reply']

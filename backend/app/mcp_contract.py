@@ -54,9 +54,20 @@ class SearchRestaurant(Restaurant):
     recommended_dishes: NotRequired[list[Dish]]
 
 
+class BlockedMatch(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    dish_id: str
+    name: str
+    restaurant: str
+    reason: str
+
+
 class Search(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
     restaurants: list[SearchRestaurant]
+    # Dishes matching the query but blocked by diet/allergen/budget, with
+    # the exact reason — so a refusal can be explained, not hidden.
+    blocked_matches: NotRequired[list[BlockedMatch]]
 
 
 class Menu(TypedDict):

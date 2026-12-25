@@ -19,6 +19,36 @@ MODEL = 'gemini-embedding-001'
 DIMENSIONS = 768
 RRF_K = 60
 STOP = frozenset('a an and are for i in is it me of on or please some something the to want with'.split())
+# Obvious catalog synonyms: trigger phrase -> base dish names it means.
+# Hard filters run before ranking, so a synonym can never surface a dish
+# the user's diet/allergens/budget already excluded.
+SYNONYMS = {
+    'chicken biryani': ('Hyderabadi Chicken Biryani',),
+    'dessert': ('Gulab Jamun', 'Rasmalai', 'Chocolate Brownie',
+                'Fruit Custard', 'Peanut Chikki'),
+    'sweet': ('Gulab Jamun', 'Rasmalai', 'Chocolate Brownie',
+              'Fruit Custard', 'Peanut Chikki'),
+    'meetha': ('Gulab Jamun', 'Rasmalai', 'Chocolate Brownie',
+               'Fruit Custard', 'Peanut Chikki'),
+    'mithaas': ('Gulab Jamun', 'Rasmalai', 'Chocolate Brownie',
+                'Fruit Custard', 'Peanut Chikki'),
+    'chinese': ('Chilli Paneer', 'Veg Hakka Noodles', 'Veg Manchurian',
+                'Schezwan Fried Rice', 'Kung Pao Chicken'),
+    'spicy': ('Schezwan Fried Rice', 'Chilli Paneer', 'Chettinad Chicken',
+              'Kadai Paneer', 'Mysore Masala Dosa'),
+    'breakfast': ('Idli Sambar', 'Masala Dosa', 'Rava Upma',
+                  'Aloo Paratha', 'Medu Vada'),
+    'healthy': ('Quinoa Salad', 'Sprouts Chaat', 'Millet Khichdi',
+                'Grilled Chicken Bowl', 'Paneer Tikka Salad'),
+    'light': ('Quinoa Salad', 'Sprouts Chaat', 'Millet Khichdi',
+              'Idli Sambar', 'Paneer Tikka Salad'),
+}
+
+
+def synonym_targets(query):
+    q = query.casefold()
+    return {name.casefold() for trigger, names in SYNONYMS.items()
+            if trigger in q for name in names}
 logger = logging.getLogger(__name__)
 
 
@@ -40,14 +70,17 @@ def keyword_rank(query, candidates):
     words = tokens(q)
     if not words:
         return []
+    targets = synonym_targets(q)
     scores = []
     for i, (d, r) in candidates.items():
         name, rest = d['name'].casefold(), r['name'].casefold()
         exact = q in (name, rest, r['cuisine'].casefold())
         phrase = q in name or q in rest or q in r['cuisine'].casefold()
+        synonym = name.split(' (')[0] in targets
         overlap = len(words & tokens(document(d, r)))
-        if phrase or overlap:
-            scores.append((i, (int(exact), int(phrase), overlap / len(words))))
+        if phrase or overlap or synonym:
+            scores.append((i, (int(exact), int(synonym), int(phrase),
+                               overlap / len(words))))
     return [i for i, _ in sorted(scores, key=lambda x: (*(-n for n in x[1]), x[0]))]
 
 

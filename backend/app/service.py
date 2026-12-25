@@ -138,6 +138,7 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
     q = (query or '').strip().casefold()
     out = []
     candidates = {}
+    blocked = {}
     etas = {}
     price_cap = min(1_000_000 if user.get('_budget_override') else user.get('budget', 1_000_000), max_price if max_price is not None else 1_000_000)
     with store.engine.connect() as conn:
@@ -148,7 +149,7 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
         rows = conn.execute(statement).mappings().all()
         ids = [r['id'] for r in rows]
         menus = {rid: [] for rid in ids}
-        for d in conn.execute(select(db.dishes).where(db.dishes.c.restaurant_id.in_(ids), db.dishes.c.price <= price_cap)).mappings():
+        for d in conn.execute(select(db.dishes).where(db.dishes.c.restaurant_id.in_(ids))).mappings():
             menus[d['restaurant_id']].append(d)
     for r in rows:
         if cuisine and r['cuisine'].casefold() != cuisine.casefold():
@@ -159,19 +160,29 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
         for d in menus[r['id']]:
             if veg_only and d['veg_type'] != 'veg':
                 continue
-            if not guardrails.check_dish_for_user(user, r, d)[0]:
+            ok, reason = guardrails.check_dish_for_user(user, r, d)
+            if not ok:
+                # Surface the exact safety reason so callers can explain a
+                # refusal instead of falsely claiming unavailability.
+                blocked[d['id']] = (d, r, reason)
+                continue
+            if d['price'] > price_cap:
+                blocked[d['id']] = (d, r, f"{d['name']} at ₹{d['price']} "
+                                    f"exceeds the ₹{price_cap} price limit.")
                 continue
             eta = d['prep_minutes'] + math.ceil(distance * 3)
             if max_eta_min is not None and eta > max_eta_min:
                 continue
             candidates[d['id']] = (d, r)
             etas[d['id']] = eta
+    exact_restaurant = False
     # Known exact names are requests for that entity, not permission to substitute.
     # Use catalog identities, including unavailable entities, for exact matching.
     if q:
         restaurant_ids = {r['id'] for r in store.restaurants if q in (r['name'].casefold(), r['id'].casefold())}
         dish_ids = {d['id'] for d in store.dishes if q in (d['name'].casefold(), d['name'].split(' (')[0].casefold(), d['id'].casefold())}
         if restaurant_ids or dish_ids:
+            exact_restaurant = bool(restaurant_ids) and not dish_ids
             candidates = {i: (d, r) for i, (d, r) in candidates.items()
                           if r['id'] in restaurant_ids or i in dish_ids}
             scores = {i: 1.0 for i in candidates}
@@ -196,7 +207,25 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
                     'recommended_dishes': [{**_public_dish(candidates[i][0]), 'eta_min': etas[i],
                                             'eligible': True, 'ineligible_reason': ''} for i in ids[:3]]})
     out.sort(key=lambda r: (-best[r['id']], -r['rating'], r['eta_min'], r['id']))
-    return {'restaurants': out[:max(0, min(limit, 120))]}
+    result = {'restaurants': out[:max(0, min(limit, 120))]}
+    blocked_query = q or (cuisine or '').strip().casefold()
+    if blocked_query and blocked and not exact_restaurant:
+        ranked = retrieval.keyword_rank(
+            blocked_query, {i: (d, r) for i, (d, r, _reason) in blocked.items()})
+        seen, matches = set(), []
+        for i in ranked:
+            d, r, reason = blocked[i]
+            base = d['name'].split(' (')[0]
+            if base in seen:
+                continue
+            seen.add(base)
+            matches.append({'dish_id': i, 'name': d['name'],
+                            'restaurant': r['name'], 'reason': reason})
+            if len(matches) >= 3:
+                break
+        if matches:
+            result['blocked_matches'] = matches
+    return result
 
 
 def get_menu(user, restaurant_id):
