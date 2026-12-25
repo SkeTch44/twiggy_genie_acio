@@ -1,2 +1,4 @@
+# Hybrid RAG needs no extra local model: embeddings come from the hosted
+# Gemini embedding API (gemini-embedding-001, 768 dims), so nothing heavy
+# loads in the 512 MB deploy. google-genai ships with the agent requirements.
 -r requirements-agent.txt
-sentence-transformers>=3.3,<6

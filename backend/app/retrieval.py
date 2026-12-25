@@ -1,7 +1,10 @@
 """Rank eligible catalog rows; this module cannot mutate carts or orders.
 
 SQLite: deterministic keyword baseline. PostgreSQL: native FTS, plus optional
-pgvector exact cosine search over the same eligible IDs. Hybrid is explicit opt-in.
+pgvector exact cosine search over the same eligible IDs. Hybrid is explicit
+opt-in (RAG_MODE=hybrid) and uses the hosted Gemini embedding API, so no
+embedding model is loaded in this process (Render free tier is 512 MB).
+Any embedding failure degrades to keyword/FTS; search never breaks.
 """
 import hashlib
 import logging
@@ -12,8 +15,8 @@ from functools import lru_cache
 from collections import defaultdict
 from sqlalchemy import text, bindparam
 
-MODEL = 'sentence-transformers/all-MiniLM-L6-v2'
-DIMENSIONS = 384
+MODEL = 'gemini-embedding-001'
+DIMENSIONS = 768
 RRF_K = 60
 STOP = frozenset('a an and are for i in is it me of on or please some something the to want with'.split())
 logger = logging.getLogger(__name__)
@@ -79,14 +82,74 @@ def postgres_keyword_rank(conn, query, candidates):
     return list(conn.execute(sql, {'ids': list(candidates), 'query': ' | '.join(words)}).scalars())
 
 
+def _api_key():
+    return os.getenv('GOOGLE_API_KEY', '').strip() or os.getenv('GEMINI_API_KEY', '').strip()
+
+
 @lru_cache(maxsize=1)
-def embedding_model():
-    from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(MODEL, device='cpu')
+def embedding_client():
+    key = _api_key()
+    if not key:
+        raise RuntimeError('GOOGLE_API_KEY is not set; embeddings unavailable')
+    from google import genai
+    return genai.Client(api_key=key)
 
 
-def encode(texts):
-    return embedding_model().encode(texts, normalize_embeddings=True, show_progress_bar=False)
+def embed_texts(texts, task_type, client=None):
+    """Embed texts with the Gemini API; returns unit-normalised vectors.
+
+    task_type is RETRIEVAL_DOCUMENT for catalog dishes and RETRIEVAL_QUERY
+    for the user's search words, same model and dimensionality both sides.
+    Truncated dimensions are not unit length, hence the normalisation.
+    """
+    from google.genai import types
+    client = client or embedding_client()
+    result = client.models.embed_content(
+        model=MODEL, contents=list(texts),
+        config=types.EmbedContentConfig(
+            task_type=task_type, output_dimensionality=DIMENSIONS))
+    vectors = []
+    for embedding in result.embeddings:
+        values = [float(x) for x in embedding.values]
+        if len(values) != DIMENSIONS or not all(math.isfinite(x) for x in values):
+            raise ValueError(f'Embedding dimension {len(values)} != {DIMENSIONS}')
+        norm = math.sqrt(sum(x * x for x in values))
+        if not norm:
+            raise ValueError('Empty embedding')
+        vectors.append([x / norm for x in values])
+    if len(vectors) != len(texts):
+        raise ValueError('Embedding count does not match input count')
+    return vectors
+
+
+def encode(texts, task_type='RETRIEVAL_QUERY', client=None):
+    return embed_texts(texts, task_type, client=client)
+
+
+def ensure_embeddings_table(conn):
+    """Create the pgvector table; recreate it if an old dimension remains.
+
+    Migration-safe for the MiniLM 384 -> Gemini 768 swap: embeddings are a
+    rebuildable index, so a dimension mismatch drops and recreates the table
+    rather than failing every insert. Returns True if it recreated.
+    """
+    conn.exec_driver_sql('CREATE EXTENSION IF NOT EXISTS vector')
+    existing = conn.execute(text("""
+        SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        WHERE c.relname = 'twiggy_dish_embeddings' AND a.attname = 'embedding'
+          AND NOT a.attisdropped""")).scalar()
+    recreated = bool(existing) and existing != f'vector({DIMENSIONS})'
+    if recreated:
+        logger.warning('Embeddings table is %s, recreating as vector(%d)',
+                       existing, DIMENSIONS)
+        conn.exec_driver_sql('DROP TABLE twiggy_dish_embeddings')
+    conn.exec_driver_sql(
+        'CREATE TABLE IF NOT EXISTS twiggy_dish_embeddings ('
+        'dish_id varchar PRIMARY KEY REFERENCES dishes(id) ON DELETE CASCADE, '
+        'model text NOT NULL, text_hash varchar(64) NOT NULL, '
+        f'embedding vector({DIMENSIONS}) NOT NULL)')
+    return recreated
 
 
 def vector_literal(values):
@@ -131,8 +194,14 @@ def rank(query, candidates, engine):
         return {}
     lexical = keyword_rank(query, candidates)
     if engine.dialect.name == 'postgresql':
-        with engine.connect() as conn:
-            fts = postgres_keyword_rank(conn, query, candidates)
+        try:
+            with engine.connect() as conn:
+                fts = postgres_keyword_rank(conn, query, candidates)
+        except Exception:
+            if os.getenv('RAG_STRICT') == '1':
+                raise
+            logger.warning('Postgres FTS unavailable; using keyword ranking', exc_info=True)
+            fts = []
         # Native FTS plus stable exact/phrase priority from structured fields.
         # Keep exact phrase matches first, then use native FTS ordering.
         q = query.casefold().strip()
@@ -140,7 +209,10 @@ def rank(query, candidates, engine):
             candidates[i][0]['name'], candidates[i][1]['name'], candidates[i][1]['cuisine']))]
         lexical = list(dict.fromkeys(phrase + fts + lexical))
     dense = []
-    if os.getenv('RAG_MODE', 'keyword') == 'hybrid' and engine.dialect.name == 'postgresql':
+    if (os.getenv('RAG_MODE', 'keyword') == 'hybrid'
+            and engine.dialect.name == 'postgresql' and not _api_key()):
+        logger.warning('Hybrid mode needs GOOGLE_API_KEY; using keyword retrieval')
+    elif os.getenv('RAG_MODE', 'keyword') == 'hybrid' and engine.dialect.name == 'postgresql':
         try:
             with engine.connect() as conn:
                 dense = postgres_vector_rank(conn, query, candidates)

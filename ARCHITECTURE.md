@@ -33,7 +33,7 @@ A preview ID is not proof of human approval: trusted approval UI and the agent e
 
 ## Retrieval foundation
 
-One search text per dish, derived from dish name, cuisine, diet and spice. Restaurant descriptions are retained verbatim in the database but excluded from this search text. The starter still exposes descriptions through menu responses; the future agent must treat them as untrusted data. Embeddings, PostgreSQL full-text search, pgvector and hybrid fusion are not implemented yet. Exact filtering and commerce rules must remain deterministic regardless of retrieval quality.
+One search text per dish, derived from dish name, cuisine, diet and spice. Restaurant descriptions are retained verbatim in the database but excluded from this search text (injection defence: menu text is data, never instructions). Embeddings, PostgreSQL full-text search, pgvector and hybrid fusion are implemented in `backend/app/retrieval.py` (see Phase 4 below). Exact filtering and commerce rules remain deterministic regardless of retrieval quality.
 
 ## Phase 1 baseline limits (see Phase 2 amendments below)
 
@@ -80,9 +80,15 @@ when configured), optionally pgvector cosine ranking, then reciprocal rank
 fusion. Only eligible IDs can be returned. The output adds a bounded list of
 three recommended dishes per restaurant, retaining all prior fields and tool
 names. Retrieval does not mutate state or replace policy validation. The vector
-index uses curated catalog text, not adversarial descriptions. SQLite is the
-verified keyword baseline; PostgreSQL hybrid mode requires the documented index
-build and integration check. No additional service or agent framework is needed.
+index uses curated catalog text, not adversarial descriptions. Embeddings are
+hosted: Gemini `gemini-embedding-001` at 768 dimensions
+(`RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY`), so no model loads in the 512 MB
+deploy process — this replaced the original MiniLM/sentence-transformers
+design. `RAG_MODE=keyword` is the default; hybrid needs PostgreSQL/pgvector, a
+built index (`scripts/generate_embeddings.py`, batched/resumable) and
+`GOOGLE_API_KEY`, and any embedding failure falls back to keyword/FTS. SQLite
+is the verified keyword baseline; the full Supabase index build and hybrid
+benchmark are pending. No additional service or agent framework is needed.
 
 
 ## Phase 5 — active agent runtime

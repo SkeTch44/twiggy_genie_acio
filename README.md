@@ -215,6 +215,7 @@ then run the index builder from the project root:
 ```sh
 pip install -r requirements-rag.txt
 export DATABASE_URL='postgresql://USER:PASSWORD@HOST/DB'
+export GOOGLE_API_KEY=<your AI Studio key>
 python -m scripts.generate_embeddings
 export RAG_MODE=hybrid
 export RAG_STRICT=1
@@ -225,22 +226,35 @@ On PowerShell use `$env:DATABASE_URL = '...'` etc. rather than `export`. Keep re
 credentials outside the repository. Environment values must be exported in the
 shell (copying .env.example does not automatically load them).
 
-The first embedding run downloads the 384-dimensional MiniLM model. The script
-upserts one vector per original dish ID into `twiggy_dish_embeddings`, reusing
-identical document embeddings. Re-run after catalog text changes. Vectors are
+Embeddings come from the hosted Gemini embedding API
+(`gemini-embedding-001`, 768 dimensions, `RETRIEVAL_DOCUMENT` for dishes and
+`RETRIEVAL_QUERY` for search words) — no local model is loaded, which is what
+makes hybrid viable on the 512 MB free deploy tier; the earlier MiniLM +
+sentence-transformers/PyTorch design was swapped out for exactly that reason.
+The script dedupes identical documents, batches with free-tier pacing
+(100 RPM / 30k TPM / 1,000 RPD), retries 429s, commits per batch and skips
+already-indexed dishes, so a quota-stopped run resumes. It upserts one vector
+per original dish ID into `twiggy_dish_embeddings` (recreating the table if an
+old 384-dim version exists). Re-run after catalog text changes. Vectors are
 checked against document hashes and the model identifier at search time. It uses
 exact cosine distance, not ANN; 3,000 rows do not justify a separate vector service.
 Postgres uses native full-text ranking and structured phrase priority, merged
-with vector results using RRF. In ordinary mode vector failures log a warning and
-fall back to keyword search. Strict mode raises errors; enable for integration
-verification. Similarity threshold 0.45 is an initial heuristic, not calibrated.
+with vector results using RRF. Hard filters (diet/allergen/budget/open/city) run
+before ranking, and vector results are intersected with eligible IDs, so
+retrieval can never surface an unsafe dish. `RAG_MODE=keyword` is the default;
+hybrid additionally needs `GOOGLE_API_KEY` and a built index, and any embedding
+failure logs a warning and falls back to keyword/FTS — search never breaks.
+Strict mode raises errors; enable for integration verification. Similarity
+threshold 0.45 is an initial heuristic, not calibrated.
 
-Local verification covered SQLite and mocked vector ranking behavior only. The
-embedding model and PostgreSQL/pgvector were unavailable, so no real dense vectors
-or hybrid benchmark results are included. Live FastMCP, LangGraph and PostgreSQL
-integration remain pending. The original catalog has no ingredients or nutrition
-facts, so semantic suggestions cannot establish these properties or absence of
-cross-contamination. See Phase 5 below for the current LangGraph chat runtime.
+Verification: mocked-client unit tests cover the embedding contract, dimension
+checks, table migration, fallback and filter safety; a live smoke embedded
+three dishes plus a query through the real API (768 dims, paneer query ranked
+the paneer dish first). The full 3,000-dish index build against Supabase and a
+hybrid benchmark are still pending. The original catalog has no ingredients or
+nutrition facts, so semantic suggestions cannot establish these properties or
+absence of cross-contamination. See Phase 5 below for the current LangGraph
+chat runtime.
 
 
 ## Phase 5 — LangGraph Genie runtime (current)

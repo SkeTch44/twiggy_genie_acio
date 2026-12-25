@@ -3,6 +3,9 @@
 langgraph>=1.0,<2
 langchain-core>=1.0,<2
 langchain-google-genai>=4.0,<5
+# Gemini embedding API for hybrid RAG query/document vectors (hosted, no
+# local model weights; replaces sentence-transformers/PyTorch MiniLM).
+google-genai>=1.0,<4
 langchain-mcp-adapters>=0.3,<1
 # Groq fallback, used only when Gemini rate-limits and GROQ_API_KEY is set.
 langchain-groq>=1.0,<2

@@ -289,7 +289,7 @@ live link, which costs more than keyword search. `RAG_MODE=keyword`
 ships; hard filters (diet/allergen/budget/open) run in code before
 ranking either way, so safety never depends on retrieval quality.
 Next step if enabled: hosted embedding API for query encoding, same
-pgvector table.
+pgvector table. **Done 25 Dec — see entry 18.**
 
 ---
 
@@ -323,12 +323,46 @@ the stronger claim.
 
 ---
 
+## 18. Embedding provider swap: MiniLM RAM -> Gemini API (25 Dec 2026)
+
+**Problem:** Entry 16's hybrid RAG was built but unusable on the free
+deploy: encoding each query meant loading sentence-transformers/PyTorch
+(MiniLM, 384-dim) inside a 512 MB process.
+
+**Swap:** Hosted Gemini embedding API both sides —
+`gemini-embedding-001`, 768 dimensions, `RETRIEVAL_DOCUMENT` for dishes,
+`RETRIEVAL_QUERY` for search words, unit-normalised truncated vectors.
+pgvector column 384 -> 768 with migration-safe table recreation (the index
+is rebuildable). `sentence-transformers` removed from requirements;
+`google-genai` pinned explicitly. The index builder dedupes identical
+documents (~2.5k unique of 3,000), batches with free-tier pacing
+(100 RPM / 30k TPM / 1,000 RPD), retries 429s with backoff, commits per
+batch and skips already-indexed dishes, so a quota-stopped first build
+resumes instead of restarting.
+
+**Safety unchanged:** `RAG_MODE=keyword` still ships by default; hybrid
+needs the built index plus `GOOGLE_API_KEY`; hard filters run before
+ranking and vector results are intersected with eligible IDs; any
+embedding failure falls back to keyword/FTS. Search never breaks because
+embeddings did.
+
+**Verified:** mocked-client tests (contract, dimension rejection incl. old
+384, table migration, fallback, filter safety) plus a live smoke: three
+dishes + one query through the real API, 768 dims, paneer query ranked the
+paneer dish first (0.673 vs 0.53/0.56). Honest caveat: the full
+3,000-dish index build against Supabase and a hybrid-vs-keyword benchmark
+are still pending, and the 0.45 similarity threshold is uncalibrated for
+Gemini vectors.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs
   19.9 s before. Still Gemini-bound; free-tier rate limits dominate under load.
-- **Retrieval:** keyword/hybrid ranking without embeddings yet; the baseline
-  is measured (`evals/retrieval_baseline.json`) so an upgrade can be compared
-  honestly.
+- **Retrieval:** keyword ranking ships; Gemini-embedding hybrid is built and
+  smoke-verified (entry 18) but the full index build + benchmark are pending.
+  The keyword baseline is measured (`evals/retrieval_baseline.json`) so the
+  upgrade can be compared honestly.
 - **Single worker:** sessions/approvals assume one API worker; fine for the
   demo scale, noted in ARCHITECTURE.md.

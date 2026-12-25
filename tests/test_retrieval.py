@@ -93,20 +93,120 @@ def test_vector_ranking_skips_stale_and_low_similarity(monkeypatch):
     rows = [{'dish_id':'A','text_hash':'stale','similarity':.99},
             {'dish_id':'B','text_hash':h,'similarity':.8},
             {'dish_id':'C','text_hash':h,'similarity':.1}]
-    monkeypatch.setattr(retrieval, 'encode', lambda texts: [[1.0]+[0.0]*383])
+    monkeypatch.setattr(retrieval, 'encode',
+                        lambda texts, **kw: [[1.0]+[0.0]*(retrieval.DIMENSIONS-1)])
     monkeypatch.setenv('RAG_MIN_SIMILARITY', '.45')
     class Connection:
         def execute(self, sql, params):
             assert set(params['ids']) == set(candidates)
+            assert params['model'] == 'gemini-embedding-001'
             return SimpleNamespace(mappings=lambda: rows)
     assert retrieval.postgres_vector_rank(Connection(), 'paneer', candidates) == ['B']
     with pytest.raises(ValueError):
-        retrieval.vector_literal([float('nan')]*384)
+        retrieval.vector_literal([float('nan')]*retrieval.DIMENSIONS)
     with pytest.raises(ValueError):
-        retrieval.vector_literal([0.0]*384)
+        retrieval.vector_literal([0.0]*retrieval.DIMENSIONS)
+    with pytest.raises(ValueError):  # old MiniLM dimension is rejected
+        retrieval.vector_literal([1.0]+[0.0]*383)
 
 
 def test_untrusted_description_excluded():
     r = next(r for r in service.store.restaurants if 'instruction' in r['description'].lower())
     d = next(d for d in service.store.dishes if d['restaurant_id'] == r['id'])
     assert r['description'] not in retrieval.document(d,r)
+
+
+class FakeEmbeddingClient:
+    """Stands in for google.genai.Client; records the embed_content call."""
+    def __init__(self, dimensions=None):
+        self.calls = []
+        self.dimensions = dimensions or retrieval.DIMENSIONS
+        self.models = SimpleNamespace(embed_content=self._embed)
+
+    def _embed(self, model, contents, config):
+        self.calls.append((model, list(contents), config))
+        return SimpleNamespace(embeddings=[
+            SimpleNamespace(values=[3.0] + [4.0] * (self.dimensions - 1))
+            for _ in contents])
+
+
+def test_gemini_embed_texts_contract():
+    client = FakeEmbeddingClient()
+    vectors = retrieval.embed_texts(['paneer tikka'], 'RETRIEVAL_QUERY', client=client)
+    model, contents, config = client.calls[0]
+    assert model == 'gemini-embedding-001' and contents == ['paneer tikka']
+    assert config.task_type == 'RETRIEVAL_QUERY'
+    assert config.output_dimensionality == 768 == retrieval.DIMENSIONS
+    assert len(vectors[0]) == 768
+    assert abs(sum(x * x for x in vectors[0]) - 1.0) < 1e-9  # unit normalised
+    retrieval.embed_texts(['dish doc'], 'RETRIEVAL_DOCUMENT', client=client)
+    assert client.calls[1][2].task_type == 'RETRIEVAL_DOCUMENT'
+    with pytest.raises(ValueError):  # wrong dimension from the API is rejected
+        retrieval.embed_texts(['x'], 'RETRIEVAL_QUERY',
+                              client=FakeEmbeddingClient(dimensions=384))
+
+
+class _FakeConnection:
+    def __enter__(self):
+        return object()
+
+    def __exit__(self, *args):
+        return False
+
+
+class FakePgEngine:
+    dialect = SimpleNamespace(name='postgresql')
+
+    def connect(self):
+        return _FakeConnection()
+
+
+def _candidates():
+    d = {'name': 'Paneer Tikka', 'search_text': 'Paneer Tikka. North Indian. veg.'}
+    r = {'name': 'Tandoori Hub', 'cuisine': 'North Indian'}
+    return {'A': (d, r)}
+
+
+def test_hybrid_falls_back_when_embedding_fails(monkeypatch):
+    monkeypatch.setenv('RAG_MODE', 'hybrid')
+    monkeypatch.setenv('GOOGLE_API_KEY', 'test-key')
+    monkeypatch.setattr(retrieval, 'postgres_keyword_rank', lambda *a: ['A'])
+    def boom(*a):
+        raise RuntimeError('embedding API down')
+    monkeypatch.setattr(retrieval, 'postgres_vector_rank', boom)
+    assert retrieval.rank('paneer', _candidates(), FakePgEngine()) == {'A': 1/61}
+
+
+def test_hybrid_without_key_uses_keyword(monkeypatch):
+    monkeypatch.setenv('RAG_MODE', 'hybrid')
+    monkeypatch.delenv('GOOGLE_API_KEY', raising=False)
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+    monkeypatch.setattr(retrieval, 'postgres_keyword_rank', lambda *a: ['A'])
+    monkeypatch.setattr(retrieval, 'postgres_vector_rank',
+                        lambda *a: pytest.fail('no key must not embed'))
+    assert retrieval.rank('paneer', _candidates(), FakePgEngine()) == {'A': 1/61}
+
+
+def test_hybrid_vector_results_cannot_break_hard_filters(monkeypatch):
+    # Candidates arrive pre-filtered (diet/allergen/budget/open/city in the
+    # service layer); even if vector search returned an ineligible dish id,
+    # rank() intersects with eligible IDs, so it can never surface.
+    monkeypatch.setenv('RAG_MODE', 'hybrid')
+    monkeypatch.setenv('GOOGLE_API_KEY', 'test-key')
+    monkeypatch.setattr(retrieval, 'postgres_keyword_rank', lambda *a: [])
+    monkeypatch.setattr(retrieval, 'postgres_vector_rank',
+                        lambda *a: ['INELIGIBLE', 'A'])
+    result = retrieval.rank('something comforting', _candidates(), FakePgEngine())
+    assert set(result) == {'A'}
+
+
+def test_embeddings_table_recreated_on_dimension_change():
+    for existing, recreated in [('vector(384)', True), ('vector(768)', False),
+                                (None, False)]:
+        statements = []
+        conn = SimpleNamespace(
+            exec_driver_sql=statements.append,
+            execute=lambda sql, e=existing: SimpleNamespace(scalar=lambda: e))
+        assert retrieval.ensure_embeddings_table(conn) is recreated
+        assert any('vector(768)' in s for s in statements)
+        assert any(s.startswith('DROP TABLE') for s in statements) is recreated
