@@ -167,7 +167,7 @@ def test_per_order_no_dairy_blocks_then_clears():
     assert service.store.user_for_token(token)['allergens'] == []
 
 
-def test_chat_history_delete_isolated_and_neutral_title():
+def test_chat_history_delete_isolated_and_first_query_title():
     from fastapi.testclient import TestClient
     from backend.app.main import app
     token, user = _user()
@@ -175,12 +175,12 @@ def test_chat_history_delete_isolated_and_neutral_title():
     headers = {'Authorization': 'Bearer ' + token}
     with TestClient(app) as client:
         saved = client.put('/api/chats/chat-test1', headers=headers, json={
-            'title': 'Chat · 25 Dec, 10:10 PM',
+            'title': 'i want sweet',
             'messages': [{'role': 'user', 'text': 'i want sweet'}]})
         assert saved.status_code == 200
         chats = client.get('/api/chats', headers=headers).json()['chats']
-        assert chats[0]['title'].startswith('Chat ·')
-        assert 'sweet' not in chats[0]['title']
+        # History saved as the query asked, not a date heading.
+        assert chats[0]['title'] == 'i want sweet'
         other = client.get('/api/chats', headers={
             'Authorization': 'Bearer ' + other_token}).json()['chats']
         assert all(c['id'] != 'chat-test1' for c in other)

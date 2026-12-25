@@ -551,9 +551,15 @@ class GenieRuntime:
                             {'role': 'user', 'text': message},
                             {'role': 'assistant',
                              'text': out.get('reply') or ''}]
-                        # Neutral label only — never the last message.
-                        title = (existing or {}).get('title') or time.strftime(
-                            'Chat · %d %b, %I:%M %p')
+                        # History title = first query asked in this
+                        # chat, truncated; never a date, never last msg.
+                        first_query = next(
+                            (m.get('text', '') for m in messages
+                             if m.get('role') == 'user' and m.get('text')),
+                            message)
+                        title = ' '.join(first_query.split())
+                        title = (title[:41].rstrip() + '…'
+                                 if len(title) > 42 else title) or 'New chat'
                         service.store.save_chat(
                             {'id': user_id}, chat_id, title, messages)
                     except Exception:

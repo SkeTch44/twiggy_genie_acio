@@ -514,6 +514,26 @@ confirm → order placed. CI fix held.
 
 ---
 
+## 25. Group hijack, stale cart, typo address, chat titles (25 Dec)
+
+Transcript: sweet-card taps landed on a group plate never started
+(stale `?group=` state), "just order my above" reviewed a stale
+Schezwan cart from an old chat, and a typo'd address ("adrss ...,
+landmark tailors") was ignored. Fixes: group exists only in the chat
+where explicitly created/joined (cards say "Add to group", leave
+anytime, cleared on new/switch/delete chat and after ordering);
+this chat's selected plate is the single source of truth and the
+backend cart is rebuilt from it before review, so stale items cannot
+leak; multi-restaurant selections explain both places and the
+separate-order choice; address parsing accepts typos and
+phone+landmark/house-number blocks, asking only missing name/city.
+Chat history title is now the first query asked (truncated), with a
+small heading instead of the big date title. Verified headless exact
+sequence: stale Schezwan seeded, brownie+rasmalai review ₹302, typo
+address review card. CI fix held.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

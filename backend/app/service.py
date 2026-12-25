@@ -753,7 +753,13 @@ def _check_items(user, cart, dishes, restaurants):
     if any(type(q) is not int or not 1 <= q <= guardrails.MAX_QTY_PER_DISH for q in items.values()) or sum(items.values()) > guardrails.MAX_CART_ITEMS:
         return {'error': 'quantity_limit', 'message': 'Cart quantity limit reached.'}
     if len({dishes[i]['restaurant_id'] for i in items}) > 1:
-        return {'error': 'one_restaurant_per_cart', 'message': 'Cart already has items from another restaurant.'}
+        names = sorted({restaurants[dishes[i]['restaurant_id']]['name']
+                        for i in items})
+        return {'error': 'one_restaurant_per_cart',
+                'message': ('These items are from different places ('
+                            + ' and '.join(names) + '). One order comes '
+                            'from one place, so pick one place for this '
+                            'order, or place separate orders.')}
     for i in items:
         d = dishes[i]
         ok, reason = guardrails.check_dish_for_user(user, restaurants[d['restaurant_id']], d)
@@ -1027,8 +1033,15 @@ def add_to_group(user, code, dish_id, quantity=1):
         if not ok:
             return {'error': 'guardrail_blocked', 'message': reason}
         if group['restaurant_id'] and group['restaurant_id'] != dish['restaurant_id']:
+            group_place = conn.execute(select(db.restaurants.c.name).where(
+                db.restaurants.c.id == group['restaurant_id'])).scalar()
             return {'error': 'one_restaurant_per_cart',
-                    'message': 'Group is ordering from another restaurant.'}
+                    'message': (f"{dish['name']} is from "
+                                f"{restaurants[dish['restaurant_id']]['name']}, "
+                                f"but this group order is from {group_place}. "
+                                'One order comes from one place — add a dish '
+                                f"from {group_place}, or leave the group and "
+                                'order this separately for yourself.')}
         if not group['restaurant_id']:
             conn.execute(db.group_orders.update().where(
                 db.group_orders.c.code == code).values(restaurant_id=dish['restaurant_id']))

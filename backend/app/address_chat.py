@@ -17,19 +17,27 @@ CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Bangalore', 'Hyderabad',
           'Chennai', 'Pune', 'Kolkata', 'Ahmedabad', 'Jaipur', 'Lucknow',
           'Noida', 'Gurgaon', 'Gurugram', 'Ghaziabad', 'Faridabad')
 
+# Users type addresses fast, with typos: "adrss", "adress", "addres".
+_ADDR_WORD = r'(?:address|adress|addres|adres|adrss|addrs|addr)'
 _INTENT = re.compile(
-    r'\b(deliver (?:it |this )?to|delivery address|my address|'
-    r'mera address|meri address|address hai|address he|ye address|'
-    r'yeh address|is address|iss address|address pe|address par|'
-    r'address mein|bhej do|bhejo|bhej dena|send it to|ship to|'
-    r'address:|pata hai|mera pata)\b', re.I)
+    r'\b(deliver (?:it |this )?to|delivery ' + _ADDR_WORD + r'|my '
+    + _ADDR_WORD + r'|mera ' + _ADDR_WORD + r'|meri ' + _ADDR_WORD
+    + r'|' + _ADDR_WORD + r' hai|' + _ADDR_WORD + r' he|ye '
+    + _ADDR_WORD + r'|yeh ' + _ADDR_WORD + r'|is ' + _ADDR_WORD
+    + r'|iss ' + _ADDR_WORD + r'|' + _ADDR_WORD + r' pe|'
+    + _ADDR_WORD + r' par|' + _ADDR_WORD + r' mein|bhej do|bhejo|'
+    r'bhej dena|send it to|ship to|' + _ADDR_WORD + r'\s*:|'
+    r'pata hai|mera pata|my number is|mera number|number hai|'
+    r'phone number is|mobile number is)\b', re.I)
 _PHONE = re.compile(r'(?:\+91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})\b')
 _PINCODE = re.compile(r'\b([1-9]\d{5})\b')
 _CONFIRM = re.compile(
-    r'\b(address sahi hai|address sahi he|address theek hai|'
-    r'address thik hai|confirm address|address confirm|'
-    r'address correct|yes,? address|haan,? address|'
-    r'address ok|address okay)\b', re.I)
+    r'\b(' + _ADDR_WORD + r' sahi hai|' + _ADDR_WORD + r' sahi he|'
+    + _ADDR_WORD + r' theek hai|' + _ADDR_WORD + r' thik hai|'
+    r'confirm ' + _ADDR_WORD + r'|' + _ADDR_WORD + r' confirm|'
+    + _ADDR_WORD + r' correct|yes,? ' + _ADDR_WORD + r'|haan,? '
+    + _ADDR_WORD + r'|' + _ADDR_WORD + r' ok|' + _ADDR_WORD
+    + r' okay)\b', re.I)
 _EDIT = re.compile(
     r'\b(address (?:change|badal|galat|edit|update)|change (?:the )?address|'
     r'phone (?:change|badal|galat)|number (?:change|badal|galat)|'
@@ -67,8 +75,15 @@ def is_address_message(message=''):
         return True
     # A bare address block: pincode plus a phone number reads as an
     # address even without a trigger phrase.
-    return bool(_PINCODE.search(text) and _PHONE.search(text)
-                and len(text) > 25)
+    if _PINCODE.search(text) and _PHONE.search(text) and len(text) > 25:
+        return True
+    # Typo'd / terse address: phone plus a landmark or a house number
+    # ("my number is ..., 22/413 ..., landmark tailors") is an address,
+    # never small talk to ignore.
+    return bool(_PHONE.search(text) and len(text) > 20 and (
+        _LANDMARK.search(text)
+        or re.search(r'\b\d{1,4}\s*/\s*\d{1,4}\b', text)
+        or re.search(_ADDR_WORD, text, re.I)))
 
 
 def is_address_confirmation(message=''):
@@ -101,9 +116,11 @@ def _address_line(text, name, phone, landmark, city):
     """What remains of the message once known fields are removed."""
     work = ' ' + text.strip() + ' '
     if phone:
-        work = re.sub(r'(?:phone|mobile|number|call|contact)?[:\s]*'
+        work = re.sub(r'(?:my\s+|mera\s+)?(?:phone|mobile|number|call|'
+                      r'contact)?\s*(?:is|hai|he)?[:\s]*'
                       r'(?:\+91[\s-]?)?' + re.escape(phone[:5]) +
-                      r'[\s-]?' + re.escape(phone[5:]) + r'\b', ' ', work)
+                      r'[\s-]?' + re.escape(phone[5:]) + r'\b', ' ', work,
+                      flags=re.I)
     if landmark:
         work = re.sub(r'\b(?:near|landmark[:\s]*|ke paas|paas me|paas mein)\s+'
                       + re.escape(landmark), ' ', work, flags=re.I)
@@ -125,6 +142,13 @@ def _address_line(text, name, phone, landmark, city):
                      r')\s+ke liye\b', '', seg, flags=re.I).strip(' :.-')
         seg = re.sub(r'\b(phone|mobile|number|call|contact)\b[:\s]*$',
                       '', seg, flags=re.I).strip(' :.-')
+        # Typo'd label in front of the real line: "adrss 22/413 ..."
+        seg = re.sub(r'^(?:my\s+|mera\s+|meri\s+)?' + _ADDR_WORD
+                     + r'\s*(?:is|hai|he)?[:\s]+', '', seg,
+                     flags=re.I).strip(' :.-')
+        seg = re.sub(r'^(?:my\s+|mera\s+)?(?:phone|mobile|number)\s+'
+                     r'(?:is|hai|he)\b[:\s]*', '', seg,
+                     flags=re.I).strip(' :.-')
         if not seg or _TRIGGER_SEGMENT.match(seg):
             continue
         if name and seg.casefold() == name.casefold():

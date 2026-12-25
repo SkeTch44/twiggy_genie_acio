@@ -52,8 +52,8 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 #topbar{display:none;align-items:center;gap:10px;padding:13px 16px}
 #thread{flex:1;overflow-y:auto;padding:34px 44px 26px;scroll-behavior:smooth}
 .thread-inner{max-width:1020px;margin:0 auto}
-#threadTitle{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:clamp(30px,4vw,44px);
- letter-spacing:-.02em;margin:0 0 26px;line-height:1.12}
+#threadTitle{font-weight:600;font-size:15px;color:var(--muted);
+ margin:0 0 18px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chat{display:flex;flex-direction:column;gap:16px}
 #idle{display:flex;flex-direction:column;gap:16px}
 .msg{max-width:72%;padding:13px 17px;border-radius:20px;line-height:1.55;font-size:15.5px;animation:msgin .32s var(--ease) both;white-space:pre-wrap}
@@ -261,7 +261,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .taste-card{background:#FFF7CC;box-shadow:none;border-radius:18px;padding:16px}
 .taste-card button{width:auto;padding:9px 16px}
 #thread{padding:44px 48px 30px}
-#threadTitle{font-size:clamp(28px,3.4vw,38px);margin:0 0 30px}
+#threadTitle{font-size:15px;margin:0 0 18px}
 #chat,#idle{gap:20px}
 .msg{box-shadow:none;font-size:15px;padding:12px 16px}
 .msg.genie{background:#F7F7F7;border:0}
@@ -286,7 +286,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .gallery .foodcard{min-height:340px}
 @media(max-width:760px){
  #thread{padding:22px 18px 20px}
- #threadTitle{margin-bottom:22px}
+ #threadTitle{margin-bottom:14px}
  #composerWrap{padding:10px 12px 16px}
  .foodcard{min-height:330px}
  .msg{max-width:88%}
@@ -415,7 +415,7 @@ const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'nonveg',allergens:[],city:'Delhi',budget:1000000},chats:[],currentChatId:null,orderRestrictions:{},
  cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,blockedSweets:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,
- group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false,
+ group:null,pendingGroup:new URLSearchParams(location.search).get('group')||null,groupHost:false,plateItems:[],started:false,
  location:JSON.parse(localStorage.getItem('twiggy_location')||'null')};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
  Biryani:['#F4F4F4','#171717'],Chinese:['#F1F1F1','#171717'],Desserts:['#FAFAFA','#171717'],Continental:['#F1F1F1','#171717'],
@@ -552,7 +552,7 @@ function bannerHTML(d,idx=0){
   <div class="meta">
    <div class="dishname">${esc(d.name)}</div>
    <div class="from">${esc(d.restaurant_name||'')}${distanceText(d)?' · '+distanceText(d):''} · ${veg}${d.jain_friendly?' · Jain':''}</div>
-   <div class="foot"><button class="orderbtn" type="button" data-order="${esc(d.id)}">Order it</button>
+   <div class="foot"><button class="orderbtn" type="button" data-order="${esc(d.id)}">${state.group?'Add to group':'Order it'}</button>
     <div class="price">from <b>${money(d.price)}</b></div></div>
   </div></article>`;
 }
@@ -581,10 +581,18 @@ function blockedSweetText(matches,hing){
   :`Every sweet on the menu is blocked by your allergen profile (${allergens}):\n${lines}\nIf dairy is actually okay for you, update your taste profile and I can show sweets. Otherwise, ask me for a light non-sweet option and I will find one.`;
 }
 let showcase=[];
+function chatTitleFrom(text){
+ const t=String(text||'').replace(/\s+/g,' ').trim();
+ return t.length>42?t.slice(0,41).trimEnd()+'…':t;}
 function chatLabel(chat){
- const d=new Date(chat.created_at?chat.created_at*1000:Date.now());
- return 'Chat · '+d.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+', '
-  +d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+ // History is saved as the first query asked in that chat
+ // ("i want to eat sweet"), never a date heading, never the last msg.
+ const first=(chat.messages||[]).find(m=>m.role==='user'&&m.text);
+ if(first)return chatTitleFrom(first.text);
+ const title=(chat.title||'').trim();
+ if(title&&title!=='New chat'&&!/^Chat ·/.test(title))
+  return chatTitleFrom(title);
+ return 'New chat';
 }
 function renderChats(){
  const box=$('#chatList');if(!box)return;
@@ -616,9 +624,17 @@ function recordMessage(role,text){
  const chat=ensureChat();chat.messages.push({role,text:String(text||'')});
  saveCurrentChat();
 }
+function clearGroup(){
+ // Group plate exists only inside the chat where it was explicitly
+ // started or joined. New, switched or deleted chat = personal ordering.
+ state.group=null;state.groupHost=false;state.pendingGroup=null;
+ if(location.search.includes('group=')){
+  const u=new URL(location.href);u.searchParams.delete('group');
+  history.replaceState(null,'',u.pathname+u.search+u.hash);}}
 function resetChatView(){
- state.started=false;state.preview=null;state.lastSuggestions=[];state.blockedSweets=[];
- state.lastIntent=null;$('#chat').innerHTML='';$('#idle').style.display='';
+ state.started=false;state.preview=null;state.lastSuggestions=[];state.plateItems=[];clearGroup();state.blockedSweets=[];
+ state.lastIntent=null;state.plateItems=[];clearGroup();
+ $('#chat').innerHTML='';$('#idle').style.display='';
  $('#threadTitle').textContent='New chat';
 }
 function newChat(){
@@ -695,7 +711,7 @@ function compareTable(dishes){
   <td>${money(d.price)}</td><td>${d.calories_kcal??'—'} kcal</td><td>${d.protein_g??'—'}g</td>
   <td>${d.rating?'★ '+Number(d.rating).toFixed(1):'—'}</td><td>${distanceText(d)||'—'}</td>
   <td>${d.jain_friendly?'Jain friendly':'Safe for you'}</td>
-  <td><button class="orderbtn" type="button" data-order="${esc(d.id)}" style="padding:8px 14px">Order it</button></td></tr>`;
+  <td><button class="orderbtn" type="button" data-order="${esc(d.id)}" style="padding:8px 14px">${state.group?'Add to group':'Order it'}</button></td></tr>`;
  return `<div class="compare-wrap"><table class="compare"><thead><tr><th>Dish</th><th>Price</th><th>Calories</th><th>Protein</th><th>Rating</th><th>Distance · time</th><th>Fits you</th><th></th></tr></thead>
   <tbody>${dishes.map(row).join('')}</tbody></table></div>`;
 }
@@ -863,7 +879,7 @@ async function streamChat(message){
    if(!type||!raw)continue;const data=JSON.parse(raw);
    if(type==='status'&&data.message)setStatus(data.message);
    if(type==='tool'&&data.stage==='start')setStatus(TOOL_WORDS[data.tool]||'Working on it…');
-   if(type==='cart'){state.cart=data;refreshHeader();}
+   if(type==='cart'){state.cart=data;adoptCartAsPlate(data);refreshHeader();}
    if(type==='error')throw new Error(cleanReply(data.message));
    if(type==='final')final=data;}}
  clearStatus();return final;
@@ -929,8 +945,12 @@ async function answerOrderQuestion(text){
 function isAddressText(text){
  const t=text.toLowerCase();
  if(state.pendingAddressMissing?.length)return true;
- return /\b(deliver (it |this )?to|delivery address|my address|mera address|address hai|ye address|yeh address|is address|address pe|address par|bhej do|bhejo|send it to|address sahi hai|confirm address|address confirm|address change|phone change)\b/.test(t)
-  ||(/\b[1-9]\d{5}\b/.test(t)&&/\b[6-9]\d{9}\b/.test(t.replace(/[\s-]/g,''))&&t.length>25);}
+ const addr='(?:address|adress|addres|adres|adrss|addrs|addr)';
+ return new RegExp('\\b(deliver (it |this )?to|delivery '+addr+'|my '+addr+'|mera '+addr+'|'+addr+' hai|ye '+addr+'|yeh '+addr+'|is '+addr+'|'+addr+' pe|'+addr+' par|bhej do|bhejo|send it to|'+addr+' sahi hai|confirm '+addr+'|'+addr+' confirm|'+addr+' change|phone change|my number is|mera number|number hai)\\b').test(t)
+  ||(/\b[6-9]\d{9}\b/.test(t.replace(/[\s-]/g,''))&&t.length>20
+   &&(/\b[1-9]\d{5}\b/.test(t)||/\blandmark\b/.test(t)
+    ||/\b\d{1,4}\s*\/\s*\d{1,4}\b/.test(t)
+    ||new RegExp('\\b'+addr+'\\b').test(t)));}
 function renderAddressReview(review){
  if(!review)return;
  state.pendingAddressMissing=review.missing?.length?review.missing:null;
@@ -962,7 +982,10 @@ function renderAddressReview(review){
 }
 async function handleUserText(text){
  text=(text||'').trim();if(!text||state.busy)return;
- const chat=ensureChat();$('#threadTitle').textContent=chatLabel(chat);
+ const chat=ensureChat();
+ if(!chat.title||chat.title==='New chat'||/^Chat ·/.test(chat.title))
+  chat.title=chatTitleFrom(text);
+ $('#threadTitle').textContent=chatLabel(chat);renderChats();
  addMsg('user',text);
  const t=text.toLowerCase();
  try{
@@ -974,8 +997,17 @@ async function handleUserText(text){
    if(out?.cart){state.cart=out.cart;refreshHeader();}
    return;}
   await applyOrderRestrictions(text);
-  if(/^(order it|order this|yes order|place (the )?order|confirm)/.test(t)&&state.lastSuggestions.length&&!state.preview){
-   state.busy=false;await orderDish(state.lastSuggestions[0]);return;}
+  if(/\b(order it|order this|order my above|order the above|just order|above wala|upar wala|place (the )?order|yes order)\b/.test(t)
+   &&(state.group||state.plateItems.length||state.lastSuggestions.length)){
+   // "Order my above" = the items selected in THIS chat, never a
+   // stale cart. Group plate only if a group was explicitly started.
+   if(state.group){state.busy=false;
+    addMsg('genie','This is a group order. The host reviews the group plate from the group card or plate drawer — or leave the group to order for yourself.');return;}
+   if(state.plateItems.length){state.busy=false;state.busy=true;
+    try{await ensureToken();await reviewPlate();}finally{state.busy=false;}
+    return;}
+   if(state.lastSuggestions.length){state.busy=false;
+    await orderDish(state.lastSuggestions[0]);return;}}
   if(answerContextQuestion(text))return;
   if(await answerOrderQuestion(text))return;
   const ask=parseAsk(text);
@@ -1002,6 +1034,36 @@ function bindOrderButtons(root){root.querySelectorAll('[data-order]').forEach(b=
  const d=[...showcase,...state.lastSuggestions].find(x=>x.id===b.dataset.order);
  if(d)orderDish(d);});}
 async function refreshCart(){await ensureToken();state.cart=await api('/api/cart');refreshHeader();return state.cart;}
+function adoptCartAsPlate(cart){
+ // Agent added via chat tools in THIS chat: those items become the
+ // plate selections, so "order my above" reviews exactly them.
+ if(!cart?.items?.length){state.plateItems=[];return;}
+ state.plateItems=cart.items.map(i=>({id:i.dish_id,name:i.name,
+  price:i.unit_price,qty:i.qty,restaurant_id:cart.restaurant_id,
+  restaurant_name:cart.restaurant_name||''}));}
+async function syncPlateToCart(){
+ // This chat's selected items are the single source of truth. Rebuild
+ // the backend cart from them so a stale cart from an old chat/search
+ // (e.g. yesterday's Schezwan) can never leak into this order.
+ const cart=await refreshCart();
+ for(const i of cart.items)
+  await api(`/api/cart/add?dish_id=${encodeURIComponent(i.dish_id)}&operation=remove`,{method:'POST'});
+ let out=null;
+ for(const d of state.plateItems){
+  out=await api(`/api/cart/add?dish_id=${encodeURIComponent(d.id)}&quantity=${d.qty||1}`,{method:'POST'});
+  if(out.error)return out;}
+ state.cart=out||await refreshCart();refreshHeader();
+ return state.cart;
+}
+async function reviewPlate(){
+ const out=await syncPlateToCart();
+ if(out.error){addMsg('genie',humanReason(out.message||'That food is not safe for your plate, so I did not add it.'));return false;}
+ const names=state.plateItems.map(d=>`${d.qty||1} × ${d.name}`).join(', ');
+ const total=state.plateItems.reduce((sum,d)=>sum+d.price*(d.qty||1),0);
+ addMsg('genie',`Your plate: ${names} — ${money(total)}. Here is your review:`);
+ await showReviewFromCart(state.plateItems[0]);
+ return true;
+}
 async function orderDish(dish){
  if(state.busy)return;state.busy=true;
  try{
@@ -1011,24 +1073,28 @@ async function orderDish(dish){
    clearStatus();
    if(g.error){addMsg('genie',humanReason(g.message||'That dish cannot join this group order.'));return;}
    addMsg('genie',`Added ${dish.name} to the group plate. Group total is now ${money(g.total)}.`);renderGroup(g);return;}
-  let out=await api(`/api/cart/add?dish_id=${encodeURIComponent(dish.id)}&quantity=1`,{method:'POST'});
-  if(out.error==='one_restaurant_per_cart'){
+  // Personal order (the default): this chat's plate only.
+  const platePlace=state.plateItems[0];
+  const samePlace=!platePlace
+   ||(platePlace.restaurant_id&&dish.restaurant_id
+     ?platePlace.restaurant_id===dish.restaurant_id
+     :platePlace.restaurant_name===dish.restaurant_name);
+  if(!samePlace){
    clearStatus();
-   const el=addHTML(`<div class="card"><h3>Start a fresh plate?</h3>
-    <p class="muted">Your plate has food from another place. One place per order keeps it hot and on time.</p>
-    <div class="paygrid"><button class="payopt" id="freshYes"><span class="t">Yes, fresh plate</span><span class="d">Remove the old items and add ${esc(dish.name)}.</span></button>
-    <button class="payopt" id="freshNo"><span class="t">Keep my plate</span><span class="d">Nothing changes.</span></button></div></div>`);
-   el.querySelector('#freshNo').onclick=()=>{el.remove();};
-   el.querySelector('#freshYes').onclick=async()=>{el.remove();state.busy=false;
-    const cart=await refreshCart();
-    for(const i of cart.items)await api(`/api/cart/add?dish_id=${encodeURIComponent(i.dish_id)}&operation=remove`,{method:'POST'});
-    orderDish(dish);};
+   const el=addHTML(`<div class="card"><h3>Two different places</h3>
+    <p class="muted">Your plate has food from <b>${esc(platePlace.restaurant_name||'one place')}</b>, and ${esc(dish.name)} is from <b>${esc(dish.restaurant_name||'another place')}</b>. One order comes from one place. Order this plate first and ${esc(dish.name)} as a separate order, or start fresh with ${esc(dish.name)}.</p>
+    <div class="paygrid"><button class="payopt" id="keepPlate"><span class="t">Keep my plate</span><span class="d">Review ${esc(platePlace.name)} plate now; order ${esc(dish.name)} separately after.</span></button>
+    <button class="payopt" id="freshPlate"><span class="t">Start fresh</span><span class="d">Remove the plate items and add ${esc(dish.name)}.</span></button></div></div>`);
+   el.querySelector('#keepPlate').onclick=async()=>{el.remove();state.busy=true;
+    try{await reviewPlate();}finally{state.busy=false;}};
+   el.querySelector('#freshPlate').onclick=async()=>{el.remove();
+    state.plateItems=[];state.busy=false;orderDish(dish);};
    return;}
+  const existing=state.plateItems.find(d=>d.id===dish.id);
+  if(existing)existing.qty=(existing.qty||1)+1;
+  else state.plateItems.push({...dish,qty:1});
   clearStatus();
-  if(out.error){addMsg('genie',humanReason(out.message||'That dish is not safe for your plate, so I did not add it.'));return;}
-  state.cart=out;refreshHeader();
-  addMsg('genie',`Added ${dish.name} from ${dish.restaurant_name||'the kitchen'}. Here is your review:`);
-  await showReviewFromCart(dish);
+  await reviewPlate();
  }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
  finally{state.busy=false;}
 }
@@ -1280,7 +1346,10 @@ function closeOverlays(){$('#scrim').classList.remove('open');$('#drawer').class
  document.querySelectorAll('.modal').forEach(m=>m.classList.remove('open'));}
 function openModal(sel){$('#scrim').classList.add('open');$(sel).classList.add('open');}
 async function renderDrawer(){
- const d=$('#drawer');await refreshCart();const cart=state.cart;
+ const d=$('#drawer');
+ if(state.plateItems.length)await syncPlateToCart();
+ else{state.cart={items:[],total:0,total_calories_kcal:0};refreshHeader();}
+ const cart=state.cart;
  d.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
   <h3>Your plate</h3><p style="color:var(--muted);font-size:14px">${safeText()}</p>
   ${cart.items.length?cart.items.map(i=>`<div class="lineitem"><div><div class="nm">${esc(i.name)}</div>
@@ -1290,10 +1359,10 @@ async function renderDrawer(){
    +`<div class="totalrow"><span>Total</span><span class="amt">${money(cart.total)}</span></div>
      <div class="budgetline">~${cart.total_calories_kcal} kcal · ${cart.total<=state.profile.budget?'Inside':'Over'} your ${money(state.profile.budget)} budget</div>
      <button class="bigbtn" id="reviewBtn">Review and order</button>`
-   :'<p style="color:var(--muted)">Nothing here yet. Tell Genie what you are craving.</p>'}
+   :'<p style="color:var(--muted)">Nothing selected in this chat yet. Tell Genie what you are craving — an old plate from another chat is never carried over.</p>'}
   <h3 style="margin-top:30px">Order with friends</h3>
   <p style="color:var(--muted);font-size:14px">Share one link. Everyone adds their own food, each plate checked for their own allergies.</p>
-  <div id="groupBox">${state.group?`<div class="groupbanner">Group <b>${esc(state.group)}</b> is open. Tap a dish banner to add yours.</div>`
+  <div id="groupBox">${state.group?`<div class="groupbanner">Group order <b>${esc(state.group)}</b> is ON in this chat — dish cards say “Add to group”.<br><button class="pillbtn" id="leaveGroup" type="button" style="margin-top:10px">Leave group — order for myself</button></div>`
    :'<button class="bigbtn green" id="groupBtn">Create group link</button>'}</div>`;
  d.querySelector('[data-close]').onclick=closeOverlays;
  d.querySelectorAll('[data-inc],[data-dec]').forEach(b=>b.onclick=async()=>{
@@ -1304,22 +1373,30 @@ async function renderDrawer(){
   if(out.error)toast(humanReason(out.message||'Could not change that.'));renderDrawer();});
  const rb=d.querySelector('#reviewBtn');
  if(rb)rb.onclick=async()=>{closeOverlays();addMsg('genie','Here is your review:');await showReviewFromCart();};
+ const lg=d.querySelector('#leaveGroup');
+ if(lg)lg.onclick=()=>{clearGroup();closeOverlays();
+  addMsg('genie','You left the group. Dish cards are back to personal ordering — “Order it” adds to your own plate.');};
  const gb=d.querySelector('#groupBtn');
  if(gb)gb.onclick=async()=>{await ensureToken();const g=await api('/api/groups',{method:'POST'});
-  state.group=g.code;state.groupHost=true;
+  state.group=g.code;state.groupHost=true;state.pendingGroup=null;
+  addMsg('genie','Group order started in this chat. Dish cards now say “Add to group”. Share the link from the plate drawer, or leave the group there to order for yourself.');
   const link=location.origin+location.pathname+'?group='+g.code;
   $('#groupBox').innerHTML=`<div class="groupbanner">Share this link with friends:<br><b style="word-break:break-all">${esc(link)}</b>
    <button class="bigbtn green" id="copyGroup">Copy link</button></div>`;
   $('#copyGroup').onclick=()=>{navigator.clipboard?.writeText(link);toast('Group link copied');};};
 }
 function renderGroup(g){
- addHTML(`<div class="card"><h3>Group plate</h3><div class="muted">Everyone's food, one order · ${money(g.total)} · ~${g.total_calories_kcal} kcal</div>
+ const card=addHTML(`<div class="card"><h3>Group plate</h3><div class="muted">Everyone's food, one order · ${money(g.total)} · ~${g.total_calories_kcal} kcal</div>
   ${g.items.map(i=>`<div class="lineitem"><span class="nm">${i.qty} × ${esc(i.name)}</span><span>${money(i.line_total)}</span></div>`).join('')}
-  ${state.groupHost?'<button class="bigbtn" id="groupFinish">Review group order</button>':''}</div>`)
-  .querySelector('#groupFinish')?.addEventListener('click',async e=>{
+  ${state.groupHost?'<button class="bigbtn" id="groupFinish">Review group order</button>':''}
+  <button class="pillbtn" id="leaveGroupCard" type="button" style="margin-top:10px">Leave group — order for myself</button></div>`);
+ card.querySelector('#leaveGroupCard').onclick=()=>{clearGroup();
+  addMsg('genie','You left the group. Dish cards are back to personal ordering — “Order it” adds to your own plate.');};
+ card.querySelector('#groupFinish')?.addEventListener('click',async e=>{
    const out=await api(`/api/groups/${state.group}/checkout`,{method:'POST'});
    if(out.error){addMsg('genie',humanReason(out.message||'Only the host can finish this order.'));return;}
-   state.group=null;await refreshCart();addMsg('genie','Group plate is ready. Here is your review:');
+   clearGroup();state.cart=out;adoptCartAsPlate(out);refreshHeader();
+   addMsg('genie','Group plate is ready. Here is your review:');
    await showReviewFromCart();});
 }
 /* ---------- preferences ---------- */
@@ -1391,10 +1468,13 @@ $('#tabSignup').onclick=()=>setAuthMode('signup');
 async function enterChat(){
  $('#authGate').hidden=true;refreshHeader();
  await refreshCart();await refreshLatestOrder();await loadChats();
- if(state.group){const g=await api('/api/groups/'+state.group);
-  if(!g.error){addMsg('genie','You joined a group order. Tell me what you want, or tap a dish — yours is checked for your own allergies.');
+ if(state.pendingGroup){const code=state.pendingGroup;state.pendingGroup=null;
+  const g=await api('/api/groups/'+code);
+  if(!g.error){state.group=code;
+   addMsg('genie','You joined a group order in this chat. Dish cards say “Add to group” — yours is checked for your own allergies. Leave anytime from the plate drawer.');
    if(g.items?.length)renderGroup(g);}
-  else addMsg('genie','That group link is not open anymore. You can still order for yourself.');}
+  else{clearGroup();
+   addMsg('genie','That group link is not open anymore. You can still order for yourself.');}}
 }
 $('#authForm').onsubmit=async e=>{e.preventDefault();
  const email=$('#authEmail').value.trim(),pass=$('#authPass').value;
@@ -1422,7 +1502,7 @@ $('#authForm').onsubmit=async e=>{e.preventDefault();
  }finally{btn.disabled=false;btn.textContent=authMode==='signup'?'Create account':'Log in';}};
 async function logout(){
  try{await api('/api/auth/logout',{method:'POST'});}catch(e){}
- state.token=null;state.account=false;state.cart=null;state.preview=null;state.lastSuggestions=[];state.lastOrder=null;state.started=false;state.chats=[];state.currentChatId=null;state.orderRestrictions={};renderChats();
+ state.token=null;state.account=false;state.cart=null;state.preview=null;state.lastSuggestions=[];state.lastOrder=null;state.started=false;state.chats=[];state.currentChatId=null;state.orderRestrictions={};state.plateItems=[];clearGroup();renderChats();
  localStorage.removeItem('twiggy_token');localStorage.removeItem('twiggy_account');
  closeOverlays();$('#chat').innerHTML='';$('#idle').style.display='';
  $('#threadTitle').textContent='New chat';
