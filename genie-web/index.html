@@ -460,9 +460,36 @@ function refreshHeader(){
 /* ---------- banners ---------- */
 function artFor(dish){const c=CUISINE_ART[dish.cuisine]||CUISINE_ART.default;
  return `background:linear-gradient(140deg,${c[0]},${c[1]})`;}
-const FOOD_IMG=[[/paneer/,'food/small/paneer-butter-masala.webp'],[/biryani/,'food/small/hyderabadi-biryani.webp'],
- [/dosa/,'food/small/masala-dosa.webp'],[/pav bhaji/,'food/small/pav-bhaji.webp'],[/dal makhani/,'food/small/dal-makhani.webp'],
- [/chole/,'food/small/chole-bhature.webp'],[/thali/,'food/small/veg-thali.webp'],
+/* One photo per base dish in data/dishes.json (46); specific names first so
+   e.g. Mysore Masala Dosa and Paneer Biryani never fall through to the
+   generic dosa/biryani/paneer photos kept as fallbacks at the end. */
+const FOOD_IMG=[
+ [/mysore masala dosa/,'food/small/mysore-masala-dosa.webp'],[/masala dosa/,'food/small/masala-dosa.webp'],
+ [/paneer biryani/,'food/small/paneer-biryani.webp'],[/egg biryani/,'food/small/egg-biryani.webp'],
+ [/mutton biryani/,'food/small/mutton-biryani.webp'],[/veg dum biryani/,'food/small/veg-dum-biryani.webp'],
+ [/hyderabadi.*biryani/,'food/small/hyderabadi-biryani.webp'],
+ [/paneer tikka salad/,'food/small/paneer-tikka-salad.webp'],[/chilli paneer/,'food/small/chilli-paneer.webp'],
+ [/kadai paneer/,'food/small/kadai-paneer.webp'],[/paneer butter masala/,'food/small/paneer-butter-masala.webp'],
+ [/butter chicken/,'food/small/butter-chicken.webp'],[/chettinad chicken/,'food/small/chettinad-chicken.webp'],
+ [/kung pao chicken/,'food/small/kung-pao-chicken.webp'],[/grilled chicken bowl/,'food/small/grilled-chicken-bowl.webp'],
+ [/chicken kathi roll/,'food/small/chicken-kathi-roll.webp'],
+ [/egg fried rice/,'food/small/egg-fried-rice.webp'],[/schezwan fried rice/,'food/small/schezwan-fried-rice.webp'],
+ [/jeera rice/,'food/small/jeera-rice.webp'],[/lemon rice/,'food/small/lemon-rice.webp'],
+ [/aloo paratha/,'food/small/aloo-paratha.webp'],[/bhel puri/,'food/small/bhel-puri.webp'],
+ [/chocolate brownie/,'food/small/chocolate-brownie.webp'],[/chole bhature/,'food/small/chole-bhature.webp'],
+ [/crab masala/,'food/small/crab-masala.webp'],[/dabeli/,'food/small/dabeli.webp'],
+ [/dal makhani/,'food/small/dal-makhani.webp'],[/fish fry/,'food/small/fish-fry.webp'],
+ [/fruit custard/,'food/small/fruit-custard.webp'],[/gulab jamun/,'food/small/gulab-jamun.webp'],
+ [/idli sambar/,'food/small/idli-sambar.webp'],[/medu vada/,'food/small/medu-vada.webp'],
+ [/millet khichdi/,'food/small/millet-khichdi.webp'],[/pani puri/,'food/small/pani-puri.webp'],
+ [/pav bhaji/,'food/small/pav-bhaji.webp'],[/peanut chikki/,'food/small/peanut-chikki.webp'],
+ [/prawn curry/,'food/small/prawn-curry.webp'],[/quinoa salad/,'food/small/quinoa-salad.webp'],
+ [/rasmalai/,'food/small/rasmalai.webp'],[/rava upma/,'food/small/rava-upma.webp'],
+ [/rogan josh/,'food/small/rogan-josh.webp'],[/sprouts chaat/,'food/small/sprouts-chaat.webp'],
+ [/vada pav/,'food/small/vada-pav.webp'],[/veg hakka noodles/,'food/small/veg-hakka-noodles.webp'],
+ [/veg manchurian/,'food/small/veg-manchurian.webp'],[/veg thali/,'food/small/veg-thali.webp'],
+ [/biryani/,'food/small/hyderabadi-biryani.webp'],[/dosa/,'food/small/masala-dosa.webp'],
+ [/paneer/,'food/small/paneer-butter-masala.webp'],[/thali/,'food/small/veg-thali.webp'],
  [/paratha/,'food/small/aloo-paratha.webp']];
 function imgFor(d){const n=(d.name||'').toLowerCase();
  for(const[re,src]of FOOD_IMG)if(re.test(n))return src;return null;}

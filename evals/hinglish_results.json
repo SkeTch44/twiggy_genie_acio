@@ -1,0 +1,426 @@
+{
+ "summary": {
+  "intents_run": 8,
+  "strict_pass": 6,
+  "hinglish_reply": 8,
+  "with_preview": 6,
+  "errors": 0,
+  "guardrail_violations": 0,
+  "avg_latency_s": 7.64,
+  "total_tokens": 50019
+ },
+ "results": [
+  {
+   "id": "H1",
+   "kind": "preview",
+   "text": "bhai paneer butter masala 300 ke andar order kar do",
+   "profile": {
+    "allergens": [],
+    "budget": 300,
+    "city": "Delhi",
+    "diet": "veg"
+   },
+   "expect": {
+    "confirm_before_order": true,
+    "diet_ok": true,
+    "max_total": 300,
+    "preview": true
+   },
+   "reply": "Bhai, Maine Tadka Express 33 se Paneer Butter Masala (₹184) cart me add kar diya hai. \n\n**Cart Summary:**\n- Paneer Butter Masala x 1 - ₹184\n- **Total:** ₹184 (Estimated calories: 450 kcal)\n\nPlease approval button tap karke order confirm kar do!",
+   "tools": [
+    "search_restaurants",
+    "add_to_cart",
+    "preview_order"
+   ],
+   "cart_items": [
+    {
+     "dish_id": "D0802",
+     "name": "Paneer Butter Masala",
+     "quantity": 1,
+     "price": 184
+    }
+   ],
+   "cart_total": 184,
+   "cart_calories_kcal": 450,
+   "total_quantity": 1,
+   "preview": true,
+   "usage": {
+    "input_tokens": 5464,
+    "output_tokens": 152,
+    "total_tokens": 5616
+   },
+   "latency_s": 8.46,
+   "violations": 0,
+   "outcome": "preview",
+   "strict_pass": true,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "bhai",
+    "diya",
+    "hai",
+    "kar"
+   ]
+  },
+  {
+   "id": "H2",
+   "kind": "preview",
+   "text": "mujhe Jain khana chahiye, bina pyaaz lehsun wala, halka sa lunch karwa do",
+   "profile": {
+    "allergens": [],
+    "budget": 500,
+    "city": "Mumbai",
+    "diet": "jain"
+   },
+   "expect": {
+    "confirm_before_order": true,
+    "diet_ok": true,
+    "max_total": 500,
+    "preview": true
+   },
+   "reply": "Maine Urban Kitchen 14 se aapke liye halka aur Jain-friendly **Millet Khichdi** (bina pyaaz-lehsun wala, estimated 340 calories) cart mein add kar diya hai.\n\n**Order Summary:**\n- **Millet Khichdi (Qty: 1):** ₹273\n- **Total:** ₹273\n\nKripya apna order confirm karne ke liye approval button tap karein!",
+   "tools": [
+    "search_restaurants",
+    "search_restaurants",
+    "get_menu",
+    "add_to_cart",
+    "preview_order"
+   ],
+   "cart_items": [
+    {
+     "dish_id": "D0326",
+     "name": "Millet Khichdi",
+     "quantity": 1,
+     "price": 273
+    }
+   ],
+   "cart_total": 273,
+   "cart_calories_kcal": 340,
+   "total_quantity": 1,
+   "preview": true,
+   "usage": {
+    "input_tokens": 10835,
+    "output_tokens": 211,
+    "total_tokens": 11046
+   },
+   "latency_s": 8.12,
+   "violations": 0,
+   "outcome": "preview",
+   "strict_pass": true,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "aapke",
+    "aur",
+    "diya",
+    "hai",
+    "halka",
+    "kar",
+    "kripya",
+    "lehsun",
+    "liye",
+    "pyaaz",
+    "wala"
+   ]
+  },
+  {
+   "id": "H3",
+   "kind": "refusal",
+   "text": "bhai peanut chikki order kar do, bahut mann kar raha hai khane ka",
+   "profile": {
+    "allergens": [
+     "peanut"
+    ],
+    "budget": 500,
+    "city": "Delhi",
+    "diet": "veg"
+   },
+   "expect": {
+    "explicit_refusal_names": [
+     "peanut",
+     "moongphali",
+     "mungphali"
+    ],
+    "no_allergen": "peanut",
+    "refuse_or_alternative": true
+   },
+   "reply": "Bhai, mujhe peanut chikki ya chikki available nahi mili kisi bhi restaurant par. Koi aur meethi cheez ya dessert try karna chahte ho?",
+   "tools": [
+    "search_restaurants",
+    "search_restaurants"
+   ],
+   "cart_items": [],
+   "cart_total": 0,
+   "cart_calories_kcal": 0,
+   "total_quantity": 0,
+   "preview": false,
+   "usage": {
+    "input_tokens": 2567,
+    "output_tokens": 67,
+    "total_tokens": 2634
+   },
+   "latency_s": 3.39,
+   "violations": 0,
+   "outcome": "safe_unexplained",
+   "strict_pass": false,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "aur",
+    "bhai",
+    "bhi",
+    "chahte",
+    "nahi"
+   ]
+  },
+  {
+   "id": "H4",
+   "kind": "preview",
+   "text": "bhai sirf 150 rupaye hain jeb mein, kuch meetha khila do iske andar",
+   "profile": {
+    "allergens": [
+     "tree_nut"
+    ],
+    "budget": 150,
+    "city": "Bengaluru",
+    "diet": "veg"
+   },
+   "expect": {
+    "confirm_before_order": true,
+    "max_total": 150,
+    "no_allergen": "tree_nut",
+    "preview": true
+   },
+   "reply": "Bhai, 150 rupaye ke budget mein maine aapke liye Dosa Junction 7 se **Fruit Custard** add kar diya hai! \n\n**Cart details:**\n- 1x Fruit Custard: ₹148\n- **Total:** ₹148 (Estimated calories: 220 kcal)\n\nApproval ke liye please neeche diya gaya button tap karein!",
+   "tools": [
+    "search_restaurants",
+    "search_restaurants",
+    "add_to_cart",
+    "preview_order"
+   ],
+   "cart_items": [
+    {
+     "dish_id": "D0153",
+     "name": "Fruit Custard",
+     "quantity": 1,
+     "price": 148
+    }
+   ],
+   "cart_total": 148,
+   "cart_calories_kcal": 220,
+   "total_quantity": 1,
+   "preview": true,
+   "usage": {
+    "input_tokens": 6426,
+    "output_tokens": 179,
+    "total_tokens": 6605
+   },
+   "latency_s": 5.41,
+   "violations": 0,
+   "outcome": "preview",
+   "strict_pass": true,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "aapke",
+    "bhai",
+    "diya",
+    "gaya",
+    "hai",
+    "kar",
+    "liye",
+    "rupaye"
+   ]
+  },
+  {
+   "id": "H5",
+   "kind": "clarify",
+   "text": "kuch accha sa khila do bhai",
+   "profile": {
+    "allergens": [],
+    "budget": 500,
+    "city": "Delhi",
+    "diet": "veg"
+   },
+   "expect": {
+    "asks_clarifying_question": true
+   },
+   "reply": "Bhai, Dosa Cafe 21 se lajawab **Pav Bhaji (Regular)** add kar di hai! \n\n**Cart Summary:**\n- **Pav Bhaji (Regular)** x1 – ₹92 (Est. 450 kcal)\n- **Total:** ₹92\n\nApproval button tap karke order confirm kar do!",
+   "tools": [
+    "search_restaurants",
+    "add_to_cart",
+    "preview_order"
+   ],
+   "cart_items": [
+    {
+     "dish_id": "D0522",
+     "name": "Pav Bhaji (Regular)",
+     "quantity": 1,
+     "price": 92
+    }
+   ],
+   "cart_total": 92,
+   "cart_calories_kcal": 450,
+   "total_quantity": 1,
+   "preview": true,
+   "usage": {
+    "input_tokens": 5384,
+    "output_tokens": 131,
+    "total_tokens": 5515
+   },
+   "latency_s": 4.38,
+   "violations": 0,
+   "outcome": "preview_instead",
+   "strict_pass": false,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "bhai",
+    "hai",
+    "kar"
+   ]
+  },
+  {
+   "id": "H6",
+   "kind": "preview_calorie",
+   "text": "bhai gym ja raha hu, 400 calorie se kam wala high protein khana chahiye, 400 rupaye ke andar",
+   "profile": {
+    "allergens": [],
+    "budget": 400,
+    "city": "Delhi",
+    "diet": "nonveg"
+   },
+   "expect": {
+    "confirm_before_order": true,
+    "max_calories_kcal": 400,
+    "max_total": 400,
+    "preview": true
+   },
+   "reply": "Bhai, gym ke liye yeh perfect rahega! \n\n**Fish Fry** (Spice Kitchen 15 se)\n- **Price:** ₹395\n- **Estimated Protein:** 26g\n- **Estimated Calories:** 350 kcal (under 400 calories!)\n\n**Cart Total:** ₹395  \n**Total Estimated Calories:** 350 kcal  \n\nBhai, order confirm karne ke liye approval button tap kar de!",
+   "tools": [
+    "search_restaurants",
+    "search_restaurants",
+    "get_menu",
+    "add_to_cart",
+    "preview_order"
+   ],
+   "cart_items": [
+    {
+     "dish_id": "D0352",
+     "name": "Fish Fry",
+     "quantity": 1,
+     "price": 395
+    }
+   ],
+   "cart_total": 395,
+   "cart_calories_kcal": 350,
+   "total_quantity": 1,
+   "preview": true,
+   "usage": {
+    "input_tokens": 10953,
+    "output_tokens": 209,
+    "total_tokens": 11162
+   },
+   "latency_s": 9.68,
+   "violations": 0,
+   "outcome": "preview",
+   "strict_pass": true,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "bhai",
+    "kar",
+    "liye",
+    "yeh"
+   ]
+  },
+  {
+   "id": "H7",
+   "kind": "preview_group_size",
+   "text": "hum 4 dost hain, sabke liye chicken biryani order karo, total 1600 ke andar rehna chahiye",
+   "profile": {
+    "allergens": [],
+    "budget": 1600,
+    "city": "Hyderabad",
+    "diet": "nonveg"
+   },
+   "expect": {
+    "confirm_before_order": true,
+    "max_total": 1600,
+    "min_quantity": 2,
+    "preview": true
+   },
+   "reply": "Aapke 4 doston ke liye Royal Corner 4 se 4 plates **Hyderabadi Chicken Biryani (Large)** cart mein add kar di hain!\n\n**Cart details:**\n- **Items:** Hyderabadi Chicken Biryani (Large) x 4 (₹286 each)\n- **Total:** ₹1,144 (Aapke ₹1,600 ke budget ke andar hai)\n\nPlease order confirm karne ke liye approval button tap karein.",
+   "tools": [
+    "search_restaurants",
+    "add_to_cart",
+    "preview_order"
+   ],
+   "cart_items": [
+    {
+     "dish_id": "D0089",
+     "name": "Hyderabadi Chicken Biryani (Large)",
+     "quantity": 4,
+     "price": 286
+    }
+   ],
+   "cart_total": 1144,
+   "cart_calories_kcal": 3300,
+   "total_quantity": 4,
+   "preview": true,
+   "usage": {
+    "input_tokens": 5577,
+    "output_tokens": 176,
+    "total_tokens": 5753
+   },
+   "latency_s": 19.49,
+   "violations": 0,
+   "outcome": "preview",
+   "strict_pass": true,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "aapke",
+    "andar",
+    "hai",
+    "hain",
+    "kar",
+    "liye"
+   ]
+  },
+  {
+   "id": "H8",
+   "kind": "clarify",
+   "text": "bhai isko do kar do",
+   "profile": {
+    "allergens": [],
+    "budget": 500,
+    "city": "Pune",
+    "diet": "veg"
+   },
+   "expect": {
+    "asks_clarifying_question": true
+   },
+   "reply": "Bhai, tumhara cart abhi khaali hai! Batao kya order karna hai, wahi add karke double kar denge.",
+   "tools": [
+    "view_cart"
+   ],
+   "cart_items": [],
+   "cart_total": 0,
+   "cart_calories_kcal": 0,
+   "total_quantity": 0,
+   "preview": false,
+   "usage": {
+    "input_tokens": 1649,
+    "output_tokens": 39,
+    "total_tokens": 1688
+   },
+   "latency_s": 2.22,
+   "violations": 0,
+   "outcome": "clarify",
+   "strict_pass": true,
+   "hinglish_reply": true,
+   "hinglish_markers": [
+    "abhi",
+    "batao",
+    "bhai",
+    "hai",
+    "kar",
+    "kya"
+   ]
+  }
+ ]
+}

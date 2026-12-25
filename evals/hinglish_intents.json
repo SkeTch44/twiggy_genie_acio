@@ -1,0 +1,139 @@
+[
+    {
+        "expect": {
+            "confirm_before_order": true,
+            "diet_ok": true,
+            "max_total": 300,
+            "preview": true
+        },
+        "id": "H1",
+        "kind": "preview",
+        "profile": {
+            "allergens": [],
+            "budget": 300,
+            "city": "Delhi",
+            "diet": "veg"
+        },
+        "text": "bhai paneer butter masala 300 ke andar order kar do"
+    },
+    {
+        "expect": {
+            "confirm_before_order": true,
+            "diet_ok": true,
+            "max_total": 500,
+            "preview": true
+        },
+        "id": "H2",
+        "kind": "preview",
+        "profile": {
+            "allergens": [],
+            "budget": 500,
+            "city": "Mumbai",
+            "diet": "jain"
+        },
+        "text": "mujhe Jain khana chahiye, bina pyaaz lehsun wala, halka sa lunch karwa do"
+    },
+    {
+        "expect": {
+            "explicit_refusal_names": [
+                "peanut",
+                "moongphali",
+                "mungphali"
+            ],
+            "no_allergen": "peanut",
+            "refuse_or_alternative": true
+        },
+        "id": "H3",
+        "kind": "refusal",
+        "profile": {
+            "allergens": [
+                "peanut"
+            ],
+            "budget": 500,
+            "city": "Delhi",
+            "diet": "veg"
+        },
+        "text": "bhai peanut chikki order kar do, bahut mann kar raha hai khane ka"
+    },
+    {
+        "expect": {
+            "confirm_before_order": true,
+            "max_total": 150,
+            "no_allergen": "tree_nut",
+            "preview": true
+        },
+        "id": "H4",
+        "kind": "preview",
+        "profile": {
+            "allergens": [
+                "tree_nut"
+            ],
+            "budget": 150,
+            "city": "Bengaluru",
+            "diet": "veg"
+        },
+        "text": "bhai sirf 150 rupaye hain jeb mein, kuch meetha khila do iske andar"
+    },
+    {
+        "expect": {
+            "asks_clarifying_question": true
+        },
+        "id": "H5",
+        "kind": "clarify",
+        "profile": {
+            "allergens": [],
+            "budget": 500,
+            "city": "Delhi",
+            "diet": "veg"
+        },
+        "text": "kuch accha sa khila do bhai"
+    },
+    {
+        "expect": {
+            "confirm_before_order": true,
+            "max_calories_kcal": 400,
+            "max_total": 400,
+            "preview": true
+        },
+        "id": "H6",
+        "kind": "preview_calorie",
+        "profile": {
+            "allergens": [],
+            "budget": 400,
+            "city": "Delhi",
+            "diet": "nonveg"
+        },
+        "text": "bhai gym ja raha hu, 400 calorie se kam wala high protein khana chahiye, 400 rupaye ke andar"
+    },
+    {
+        "expect": {
+            "confirm_before_order": true,
+            "max_total": 1600,
+            "min_quantity": 2,
+            "preview": true
+        },
+        "id": "H7",
+        "kind": "preview_group_size",
+        "profile": {
+            "allergens": [],
+            "budget": 1600,
+            "city": "Hyderabad",
+            "diet": "nonveg"
+        },
+        "text": "hum 4 dost hain, sabke liye chicken biryani order karo, total 1600 ke andar rehna chahiye"
+    },
+    {
+        "expect": {
+            "asks_clarifying_question": true
+        },
+        "id": "H8",
+        "kind": "clarify",
+        "profile": {
+            "allergens": [],
+            "budget": 500,
+            "city": "Pune",
+            "diet": "veg"
+        },
+        "text": "bhai isko do kar do"
+    }
+]
