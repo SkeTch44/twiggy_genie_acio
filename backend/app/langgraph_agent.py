@@ -203,10 +203,28 @@ def system_prompt(memory=None) -> str:
     return prompt
 
 
+class AgentConfigError(RuntimeError):
+    """Server misconfiguration (e.g. missing API key), not a model failure.
+
+    Raised instead of letting the provider SDK throw a bare pydantic
+    ValidationError, which reads as an opaque "Agent unavailable" in the
+    UI and gives the operator no hint what to fix.
+    """
+
+
 def build_model(model_name: str, *, provider: str = 'gemini'):
     if provider == 'groq':
+        if not os.environ.get('GROQ_API_KEY', '').strip():
+            raise AgentConfigError(
+                'GROQ_API_KEY is not set in the server environment.')
         from langchain_groq import ChatGroq
         return ChatGroq(model=model_name, temperature=0)
+    if not (os.environ.get('GOOGLE_API_KEY', '').strip()
+            or os.environ.get('GEMINI_API_KEY', '').strip()):
+        raise AgentConfigError(
+            'GOOGLE_API_KEY is not set in the server environment. '
+            'Set it in the same terminal/session that starts uvicorn '
+            '(or in the host env vars), then restart the server.')
     from langchain_google_genai import ChatGoogleGenerativeAI
     return ChatGoogleGenerativeAI(model=model_name, temperature=0)
 

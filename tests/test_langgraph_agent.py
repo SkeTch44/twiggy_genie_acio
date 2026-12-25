@@ -31,6 +31,32 @@ def test_rejects_empty_token():
         connection_settings('')
 
 
+def test_build_model_missing_api_key_is_clear_config_error(monkeypatch):
+    # Regression: local run without GOOGLE_API_KEY in the server process
+    # surfaced as bare pydantic ValidationError -> "Agent unavailable"
+    # for every chat message, including "who are you".
+    from backend.app.langgraph_agent import build_model, AgentConfigError
+    monkeypatch.delenv('GOOGLE_API_KEY', raising=False)
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+    with pytest.raises(AgentConfigError, match='GOOGLE_API_KEY is not set'):
+        build_model('gemini-3.5-flash-lite')
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+    with pytest.raises(AgentConfigError, match='GROQ_API_KEY is not set'):
+        build_model('openai/gpt-oss-120b', provider='groq')
+
+
+def test_agent_error_message_and_redacted_log_detail():
+    from backend.app.langgraph_agent import AgentConfigError
+    from backend.app.main import _agent_error
+    detail, message = _agent_error(
+        AgentConfigError('GOOGLE_API_KEY is not set in the server environment.'))
+    assert 'GOOGLE_API_KEY' in message and 'not configured' in message
+    detail, message = _agent_error(
+        RuntimeError('boom Bearer secret-token-123 hsurr:abc'))
+    assert message.startswith('Agent unavailable')
+    assert 'secret-token-123' not in detail and 'hsurr:abc' not in detail
+
+
 def test_fallback_model_requires_groq_key(monkeypatch):
     from backend.app.langgraph_agent import fallback_model
     monkeypatch.delenv('GROQ_API_KEY', raising=False)

@@ -69,7 +69,11 @@ def _auth(authorization: str | None):
 @app.get("/health")
 def health():
     return {"ok": True, "restaurants": len(service.store.restaurants),
-            "dishes": len(service.store.dishes)}
+            "dishes": len(service.store.dishes),
+            # Lets an operator spot a missing key before users hit chat.
+            "agent_configured": bool(
+                os.environ.get('GOOGLE_API_KEY', '').strip()
+                or os.environ.get('GEMINI_API_KEY', '').strip())}
 
 
 @app.post("/api/eval/token")
@@ -181,6 +185,22 @@ def cancel(order_id: str, authorization: str | None = Header(None)):
     return service.cancel_order(_auth(authorization), order_id)
 
 
+def _agent_error(exc):
+    """(log detail, user message) for a failed Genie turn.
+
+    Log detail is server-side only and secret-redacted; config errors
+    (missing API key) tell the operator exactly what to fix instead of
+    the generic unavailable line.
+    """
+    import re as _re
+    from .langgraph_agent import AgentConfigError
+    detail = _re.sub(r'(Bearer\s+|hsurr:|sk-)[^\s\'"]+', r'\1<redacted>',
+                     f'{type(exc).__name__}: {exc}')[:500]
+    if isinstance(exc, AgentConfigError):
+        return detail, f'Genie is not configured on the server: {exc}'
+    return detail, 'Agent unavailable. Check your cart before retrying.'
+
+
 @app.post("/api/genie/chat")
 async def genie_chat(body: ChatIn, authorization: str | None = Header(None)):
     user = _auth(authorization)
@@ -191,8 +211,9 @@ async def genie_chat(body: ChatIn, authorization: str | None = Header(None)):
     except TimeoutError:
         raise HTTPException(504, "Agent timed out. Check your cart before trying again.") from None
     except Exception as exc:
-        logging.getLogger(__name__).warning("Agent failed: %s", type(exc).__name__)
-        raise HTTPException(502, "Agent unavailable. Check your cart before retrying.") from None
+        detail, message = _agent_error(exc)
+        logging.getLogger(__name__).warning("Agent failed: %s", detail)
+        raise HTTPException(502, message) from None
 
 
 @app.post('/api/genie/chat/stream')
@@ -213,8 +234,9 @@ async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(Non
                 out = await langgraph_runtime.runtime.chat(token, user['id'], body.message, emit=emit)
                 await emit('final', out)
             except Exception as exc:
-                logging.getLogger(__name__).warning('Stream failed: %s', type(exc).__name__)
-                await emit('error', {'message': 'Agent unavailable. Check your cart before retrying.'})
+                detail, message = _agent_error(exc)
+                logging.getLogger(__name__).warning('Stream failed: %s', detail)
+                await emit('error', {'message': message})
 
         task = asyncio.create_task(produce())
         try:
