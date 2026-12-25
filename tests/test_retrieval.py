@@ -252,3 +252,44 @@ def test_search_dessert_and_chicken_biryani_synonyms_live_catalog():
     names2 = [d['name'] for r in result2['restaurants']
               for d in r['recommended_dishes']]
     assert names2 and names2[0].startswith('Hyderabadi Chicken Biryani')
+
+
+def test_tasty_browsing_returns_diverse_options_under_200():
+    # Regression: "tasty" is not a menu term, so it matched zero dishes and
+    # the user got a text list of repeated Pani Puri variants, no cards.
+    u = user(diet='veg', allergens=['peanut'], city='Delhi', budget=500)
+    result = service.search_restaurants(
+        u, query='something tasty', max_price=200, limit=12)
+    assert validate_output('search_restaurants', result) == result
+    dishes = [d for r in result['restaurants']
+              for d in r['recommended_dishes']]
+    assert len(dishes) >= 6
+    assert all(d['price'] <= 200 for d in dishes)
+    bases = [d['name'].split(' (')[0] for d in dishes]
+    assert len(set(bases)) >= 5
+    # No restaurant recommends the same base dish twice.
+    for r in result['restaurants']:
+        names = [d['name'].split(' (')[0]
+                 for d in r['recommended_dishes']]
+        assert len(names) == len(set(names))
+
+
+def test_protein_and_jain_search_return_real_variety():
+    u = user(diet='veg', allergens=['peanut', 'dairy'], city='Delhi',
+             budget=500)
+    protein = service.search_restaurants(u, query='protein', limit=30)
+    dishes = [d for r in protein['restaurants']
+              for d in r['recommended_dishes']]
+    bases = {}
+    for d in dishes:
+        bases.setdefault(d['name'].split(' (')[0], d)
+    top = sorted(bases.values(), key=lambda d: -d['protein_g'])[:6]
+    assert top[0]['protein_g'] >= 20
+    assert all(d['protein_g'] >= 12 for d in top)
+
+    jain = service.search_restaurants(u, query='jain', limit=30)
+    jain_bases = {d['name'].split(' (')[0]
+                  for r in jain['restaurants']
+                  for d in r['recommended_dishes'] if d['jain_friendly']}
+    assert {'Quinoa Salad', 'Millet Khichdi', 'Sprouts Chaat',
+            'Jeera Rice'} <= jain_bases

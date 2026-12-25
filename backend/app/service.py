@@ -80,7 +80,9 @@ class Store:
 
     def orders_for(self, user):
         with self.engine.connect() as conn:
-            return [dict(row) for row in conn.execute(select(db.orders).where(db.orders.c.user_id == user['id'])).mappings()]
+            return [dict(row) for row in conn.execute(
+                select(db.orders).where(db.orders.c.user_id == user['id'])
+                .order_by(db.orders.c.placed_at.desc())).mappings()]
 
 
 store = Store()
@@ -197,15 +199,36 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
             grouped.setdefault(r['id'], []).append(i)
     best = {}
     for ids in grouped.values():
-        ids.sort(key=lambda i: (-scores[i], -candidates[i][0]['rating'], etas[i], i))
+        if 'protein' in q:
+            ids.sort(key=lambda i: (-dish_calories(candidates[i][0]['name'])[1],
+                                    -scores[i], candidates[i][0]['price'], i))
+        elif 'jain' in q or 'light' in q:
+            ids.sort(key=lambda i: (dish_calories(candidates[i][0]['name'])[0],
+                                    -scores[i], candidates[i][0]['price'], i))
+        else:
+            ids.sort(key=lambda i: (-scores[i], -candidates[i][0]['rating'],
+                                    candidates[i][0]['price'], etas[i], i))
         r = candidates[ids[0]][1]
         best[r['id']] = scores[ids[0]]
+        # One card per base dish per restaurant: variants of the same dish
+        # (Regular/Combo/Large, sometimes exact duplicates) otherwise crowd
+        # out every other option in the model view and the UI gallery.
+        recommended, seen_base = [], set()
+        for i in ids:
+            base = candidates[i][0]['name'].split(' (')[0].casefold()
+            if base in seen_base:
+                continue
+            seen_base.add(base)
+            recommended.append({**_public_dish(candidates[i][0]),
+                                'eta_min': etas[i], 'eligible': True,
+                                'ineligible_reason': ''})
+            if len(recommended) == 3:
+                break
         out.append({**_public_restaurant(r), 'distance_km': round(_distance(user, r), 2),
                     'eta_min': min(etas[i] for i in ids),
                     'min_price': min(candidates[i][0]['price'] for i in ids),
                     'eligible_dish_count': len(ids),
-                    'recommended_dishes': [{**_public_dish(candidates[i][0]), 'eta_min': etas[i],
-                                            'eligible': True, 'ineligible_reason': ''} for i in ids[:3]]})
+                    'recommended_dishes': recommended})
     out.sort(key=lambda r: (-best[r['id']], -r['rating'], r['eta_min'], r['id']))
     result = {'restaurants': out[:max(0, min(limit, 120))]}
     blocked_query = q or (cuisine or '').strip().casefold()
@@ -391,6 +414,16 @@ def order_status(user, order_id):
         if status != order['status']:
             conn.execute(db.orders.update().where(db.orders.c.id == order_id).values(status=status))
         return _order_response(order, status)
+
+
+def latest_order(user):
+    """Most recent placed order, whichever UI/agent route placed it."""
+    orders = store.orders_for(user)
+    if not orders:
+        return {'order': None}
+    order = orders[0]
+    return {'order': {**_order_response(order, _status(order)),
+                      'placed_at': order['placed_at']}}
 
 
 def cancel_order(user, order_id):

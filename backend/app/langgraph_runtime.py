@@ -49,7 +49,7 @@ def _message_text(message) -> str:
 
 HINGLISH_MARKERS = frozenset(
     'bhai mujhe chahiye khila kuch accha kar do nahi hai ke andar bina '
-    'wala wali dost meetha khana order'.split())
+    'wala wali dost meetha khana order isko kitne merko dijiye krunga kra kha resturant upper nhi ander btaon hogi ye'.split())
 
 
 def _allergen_blocks(reasons):
@@ -60,6 +60,45 @@ def _allergen_blocks(reasons):
         if m:
             out.append((m.group(1), m.group(2).strip()))
     return out
+
+
+def _suggestions_from_search(result, limit=6):
+    """Photo-card payload from a validated search result.
+
+    Round-robin across restaurants and one card per base dish: the UI
+    gallery must show variety, not the same dish in three variants.
+    Only validated tool output reaches here, never model text.
+    """
+    suggestions, seen_base = [], set()
+    restaurants = result.get('restaurants') or []
+    for index in range(3):
+        for restaurant in restaurants:
+            recommended = restaurant.get('recommended_dishes') or []
+            if index >= len(recommended):
+                continue
+            dish = recommended[index]
+            base = (dish.get('name') or '').split(' (')[0].casefold()
+            if not base or base in seen_base:
+                continue
+            seen_base.add(base)
+            suggestions.append({
+                **{key: dish.get(key) for key in (
+                    'id', 'restaurant_id', 'name', 'price', 'calories_kcal',
+                    'protein_g', 'rating', 'eta_min', 'veg_type',
+                    'jain_friendly', 'eligible')},
+                'restaurant_name': restaurant.get('name'),
+                'cuisine': restaurant.get('cuisine'),
+                'city': restaurant.get('city'),
+                'distance_km': restaurant.get('distance_km'),
+            })
+            if len(suggestions) >= limit:
+                return suggestions
+    return suggestions
+
+
+def detect_language(message=''):
+    words = set(re.findall(r'[a-z]+', (message or '').casefold()))
+    return 'hinglish' if len(HINGLISH_MARKERS & words) >= 2 else 'english'
 
 
 class TurnResult:
@@ -73,6 +112,7 @@ class TurnResult:
         self.reply = ''
         self.cart = None
         self.preview = None
+        self.suggestions = []
         self.usage = {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0}
         self.usage_available = False
 
@@ -116,6 +156,10 @@ class TurnResult:
                         self.blocked_reasons.append(match['reason'])
                 if result.get('error') == 'guardrail_blocked' and result.get('message'):
                     self.blocked_reasons.append(result['message'])
+            if ok and name == 'search_restaurants':
+                found = _suggestions_from_search(result)
+                if found:
+                    self.suggestions = found
             if ok and name in ('add_to_cart', 'view_cart', 'preview_order'):
                 self.cart = {k: result[k] for k in ('restaurant_id', 'items', 'total', 'total_calories_kcal')}
             if ok and name == 'preview_order' and result['within_budget']:
@@ -133,6 +177,18 @@ class TurnResult:
                 reply = 'Your order preview is ready — please review and approve it.'
             elif self.cart and self.cart.get('items'):
                 reply = 'Added to your cart. Say review my order when you are ready.'
+        if (self.suggestions and not self.preview
+                and not (self.cart and self.cart.get('items'))
+                and reply and ('\n-' in reply or len(reply) > 220)
+                and 'allergen' not in reply.casefold()):
+            # Cards carry the options; a long text list duplicates them and
+            # was the exact failure in the user video.
+            hinglish = len(HINGLISH_MARKERS & set(
+                re.findall(r'[a-z]+', self.user_message.casefold()))) >= 2
+            reply = ('Yeh kuch tasty options hain — cards me dekhiye, '
+                     'jo pasand aaye use tap kijiye.'
+                     if hinglish else
+                     'Here are tasty options for you — tap a card to order.')
         # Safety wording is code-checked, not left to the model: if a dish
         # was blocked for an allergen and the reply never names it, append
         # one templated human line (Hinglish variant for Hinglish input).
@@ -171,6 +227,9 @@ class TurnResult:
                 reply = f"{reply.rstrip()} {line}"
         return {'reply': reply or 'Please clarify what you would like to order.',
                 'trace': self.trace, 'cart': self.cart, 'preview': self.preview,
+                # Cards belong to browsing turns; a preview gets the review
+                # card instead of a competing gallery.
+                'suggestions': [] if self.preview else self.suggestions,
                 'usage': self.usage if self.usage_available else None}
 
 
@@ -203,7 +262,7 @@ async def _run_once(token, user_id, checkpointer, message, *, emit, memory,
         return hashlib.sha256(json.dumps(
             [str(user_id), taste], sort_keys=True, default=str
         ).encode()).hexdigest()
-    tools, _ = await get_mcp_tools(token, await run_in_threadpool(_scope))
+    tools, _ = await get_mcp_tools(token, await run_in_threadpool(_scope), message)
     if model_override:
         model = build_model(model_override, provider='groq')
     else:
@@ -285,6 +344,7 @@ class GenieRuntime:
         self.place = place
         self.state = state if state is not None else GenieState(service.store.engine)
         self.locks = [asyncio.Lock() for _ in range(64)]
+        self.session_state = {}
 
     def lock(self, user_id):
         return self.locks[hash(user_id) % len(self.locks)]
@@ -297,10 +357,52 @@ class GenieRuntime:
                 self.checkpointer = MemorySaver()
             start = time.monotonic()
             expiry = time.time() + 240
-            memory = await run_in_threadpool(self.state.recall, user_id)
+            receipt = await run_in_threadpool(self.state.recall, user_id)
+            # UI COD/QR orders bypass chat approval, so receipt memory can
+            # be empty/stale. The orders table is ground truth either way.
+            latest = await run_in_threadpool(
+                service.latest_order, {'id': user_id})
+            profile = await run_in_threadpool(
+                service.store.user_for_token, token) or {'id': user_id}
+            try:
+                cart = await run_in_threadpool(service.view_cart, profile)
+            except Exception:
+                cart = None
+            session = self.session_state.setdefault(user_id, {
+                'recent_turns': [], 'last_search': None, 'cart': None,
+                'language': None})
+            language = detect_language(message)
+            # Structured context every turn, on top of LangGraph history:
+            # references like "isko", "ye restaurant", "upper order" and
+            # "order id" resolve from this state, not model guessing.
+            memory = {
+                'taste_profile': {k: profile.get(k) for k in
+                                  ('name', 'diet', 'allergens', 'budget',
+                                   'city')},
+                'language': {'latest': language,
+                             'previous': session.get('language')},
+                'recent_turns': session.get('recent_turns', [])[-6:],
+                'last_search': session.get('last_search'),
+                'cart': cart or session.get('cart'),
+                'last_placed_order': latest.get('order'),
+                'receipt': receipt,
+            }
             out = await asyncio.wait_for(
                 self.run_turn(token, user_id, self.checkpointer, message,
                               emit=emit, memory=memory), 60)
+            session['language'] = language
+            session['recent_turns'] = (
+                session.get('recent_turns', []) + [
+                    {'role': 'user', 'text': message[:300]},
+                    {'role': 'assistant',
+                     'text': (out.get('reply') or '')[:300]}])[-12:]
+            if out.get('suggestions'):
+                session['last_search'] = {
+                    'query': message, 'suggestions': out['suggestions']}
+            if out.get('cart') is not None:
+                session['cart'] = out['cart']
+            elif cart is not None:
+                session['cart'] = cart
             preview = out.get('preview')
             if preview:
                 await run_in_threadpool(self.state.arm, user_id, preview, expiry)
@@ -314,6 +416,11 @@ class GenieRuntime:
                 return {'error': 'approval_required', 'message': 'Preview the order in Genie again.'}
             order = validate_output('place_order', await asyncio.wait_for(self.place(token, confirmation_id), 30))
             if 'order_id' in order:
+                session = self.session_state.setdefault(user_id, {})
+                session['cart'] = {'restaurant_id': None, 'items': [],
+                                   'total': 0, 'total_calories_kcal': 0}
+                session['last_placed_order'] = {
+                    **order, 'items': preview.get('items', [])}
                 try:
                     await run_in_threadpool(self.state.remember, user_id, preview, order)
                 except Exception:

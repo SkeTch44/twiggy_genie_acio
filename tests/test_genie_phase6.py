@@ -55,7 +55,10 @@ def test_approval_and_memory_survive_runtime_recreation():
         assert (await b.approve(token, uid, 'cfm_test'))['order_id'] == 'ord_test'
         c = langgraph_runtime.GenieRuntime(checkpointer=object(), run_turn=turn, place=place)
         await c.chat(token, uid, 'my last order')
-        assert seen[0] is None and seen[1]['items'][0]['dish_id'] == 'D0001'
+        assert seen[0]['receipt'] is None
+        assert seen[0]['last_placed_order'] is None
+        assert seen[1]['receipt']['items'][0]['dish_id'] == 'D0001'
+        assert seen[1]['taste_profile']['city'] == 'Delhi'
         assert c.state.recall(other) is None
         assert (await c.approve(token, uid, 'cfm_test'))['error'] == 'approval_required'
     asyncio.run(scenario())

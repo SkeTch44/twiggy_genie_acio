@@ -253,3 +253,125 @@ def test_allergen_word_required_not_just_allergen_name():
             'reason': 'Veg Hakka Noodles contains your allergen: soy.'}]}))
     result.consume(ai('No chinese dishes completely free of soy.'))
     assert 'contains your allergen: soy' in result.output()['reply']
+
+
+def _search_payload():
+    def dish(i, name, price):
+        return {'id': f'D{i}', 'restaurant_id': 'R1', 'name': name,
+                'veg_type': 'veg', 'is_veg': True, 'contains_egg': False,
+                'jain_friendly': False, 'spice_level': 'medium',
+                'spice_level_num': 2,
+                'allergens': [], 'price': price, 'prep_minutes': 10,
+                'rating': 4.5, 'calories_kcal': 300, 'protein_g': 8,
+                'eta_min': 25, 'eligible': True, 'ineligible_reason': ''}
+    return {'restaurants': [
+        {'id': 'R1', 'name': 'Dosa Cafe 21', 'cuisine': 'South Indian',
+         'city': 'Delhi', 'rating': 4.5, 'open_hours': '9-23',
+         'is_open': True, 'price_band': 1, 'lat': 28.6,
+         'lng': 77.2, 'distance_km': 1.0, 'eta_min': 25, 'min_price': 92,
+         'eligible_dish_count': 3,
+         'recommended_dishes': [dish(1, 'Pani Puri', 92),
+                                dish(2, 'Pani Puri (Combo)', 92),
+                                dish(3, 'Pav Bhaji', 115)]},
+        {'id': 'R2', 'name': 'Chaat Corner 45', 'cuisine': 'Chaat',
+         'city': 'Delhi', 'rating': 4.4, 'open_hours': '9-23',
+         'is_open': True, 'price_band': 1, 'lat': 28.6,
+         'lng': 77.2, 'distance_km': 1.2, 'eta_min': 27, 'min_price': 136,
+         'eligible_dish_count': 2,
+         'recommended_dishes': [dish(4, 'Pani Puri (Combo)', 136),
+                                dish(5, 'Bhel Puri', 120)]},
+    ]}
+
+
+def test_search_turn_emits_diverse_card_suggestions():
+    result = langgraph_runtime.TurnResult('Something tasty under ₹200')
+    result.consume(tool_msg('search_restaurants', _search_payload()))
+    result.consume(ai('Options:\n- Pani Puri\n- Pav Bhaji'))
+    assert result.output()['reply'] == ('Here are tasty options for you — '
+                                         'tap a card to order.')
+    out = result.output()
+    names = [d['name'].split(' (')[0] for d in out['suggestions']]
+    assert names == ['Pani Puri', 'Bhel Puri', 'Pav Bhaji']
+    assert out['suggestions'][0]['restaurant_name'] == 'Dosa Cafe 21'
+    assert all(d['price'] <= 200 for d in out['suggestions'])
+
+
+def test_frontend_renders_stream_suggestions_as_gallery():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1]
+            / 'genie-web' / 'index.html').read_text()
+    assert 'renderSuggestionGallery(out.suggestions,ask)' in html
+    assert 'ke andar' in html  # Hinglish budget parsing
+    assert "['Something tasty under ₹300',()=>handleUserText(" \
+           "'Something tasty under ₹300')]" in html
+
+
+def test_question_only_turns_never_mutate_cart():
+    from backend.app.langgraph_agent import question_only
+    assert question_only('merko order id dijiye')
+    assert question_only('me order krunga to live track with order id hogi ?')
+    assert question_only('mene to upper order kra h 2* Quinoa salad')
+    assert question_only('ye resturant kha kha h')
+    assert not question_only('order kar do paneer')
+    assert not question_only('200 ke andar tasty options dikhao')
+
+
+def test_latest_order_after_ui_style_placement():
+    token = service.store.create_user(
+        {'diet': 'veg', 'allergens': ['peanut'], 'city': 'Delhi',
+         'budget': 1000})
+    u = service.store.user_for_token(token)
+    found = service.search_restaurants(u, query='quinoa salad', limit=5)
+    dish = found['restaurants'][0]['recommended_dishes'][0]
+    assert 'error' not in service.add_to_cart(u, dish['id'], 2)
+    preview = service.preview_order(u)
+    placed = service.place_order(u, preview['confirmation_id'])
+    latest = service.latest_order(u)['order']
+    assert latest['order_id'] == placed['order_id']
+    assert latest['items'][0]['qty'] == 2
+    assert latest['status'] in ('placed', 'preparing')
+
+
+def test_frontend_order_id_context_chips_and_protein_cards():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1]
+            / 'genie-web' / 'index.html').read_text()
+    assert 'Order ID: ${esc(orderId)}' in html
+    assert "['Track my order'" in html
+    assert "['Order again'" in html
+    assert "['Something else'" in html
+    assert 'g protein</span>' in html
+    assert 'startBudget' in html and 'startKcal' in html
+
+
+def test_structured_session_memory_across_turns_and_language_switch():
+    seen = []
+    async def turn(token, user, checkpointer, message, **kwargs):
+        seen.append(kwargs['memory'])
+        if 'tasty' in message:
+            return {'reply': 'Here are options.',
+                    'suggestions': [{'id': 'D1', 'name': 'Pav Bhaji',
+                                     'price': 115,
+                                     'restaurant_name': 'Dosa Cafe 21'}],
+                    'cart': {'restaurant_id': None, 'items': [],
+                             'total': 0, 'total_calories_kcal': 0}}
+        return {'reply': 'Samajh gaya.'}
+    async def scenario():
+        rt = langgraph_runtime.GenieRuntime(
+            checkpointer=object(), run_turn=turn)
+        token = service.store.create_user(
+            {'name': 'Sketch', 'diet': 'veg', 'allergens': ['peanut'],
+             'city': 'Delhi', 'budget': 500})
+        uid = service.store.user_for_token(token)['id']
+        await rt.chat(token, uid, 'Something tasty under ₹200')
+        await rt.chat(token, uid, 'isko order karna hai kya?')
+        memory = seen[1]
+        assert memory['taste_profile']['allergens'] == ['peanut']
+        assert memory['taste_profile']['city'] == 'Delhi'
+        assert memory['language'] == {'latest': 'hinglish',
+                                      'previous': 'english'}
+        assert memory['last_search']['suggestions'][0]['name'] == 'Pav Bhaji'
+        assert memory['recent_turns'][0]['text'] == \
+            'Something tasty under ₹200'
+        assert 'cart' in memory and 'last_placed_order' in memory
+    asyncio.run(scenario())

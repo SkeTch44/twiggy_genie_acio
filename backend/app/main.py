@@ -175,6 +175,11 @@ def place(confirmation_id: str, authorization: str | None = Header(None)):
     return service.place_order(_auth(authorization), confirmation_id)
 
 
+@app.get("/api/orders/latest")
+def latest_order(authorization: str | None = Header(None)):
+    return service.latest_order(_auth(authorization))
+
+
 @app.get("/api/orders/{order_id}")
 def status(order_id: str, authorization: str | None = Header(None)):
     return service.order_status(_auth(authorization), order_id)
