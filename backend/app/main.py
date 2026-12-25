@@ -208,6 +208,8 @@ async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(Non
             await queue.put((kind, data))
 
         async def produce():
+            # Perceived latency: human status before any LLM/tool work.
+            await emit('status', {'message': 'Looking for tasty options near you…'})
             try:
                 out = await langgraph_runtime.runtime.chat(token, user['id'], body.message, emit=emit)
                 await emit('final', out)

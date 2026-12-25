@@ -205,10 +205,128 @@ peanut-allergic friend being blocked from adding a peanut dish.
 
 ---
 
+## 12. Replacing Google ADK with LangGraph (24 Dec 2026)
+
+**Decision:** The agent was first built on Google ADK (`LlmAgent` +
+`McpToolset`). We replaced it fully with a LangGraph `StateGraph`:
+agent node (Gemini 3.5 Flash-Lite) -> conditional edge -> tools node ->
+loop, max 8 agent steps. Tools are still the real MCP tools over
+Streamable HTTP (`langchain-mcp-adapters`, per-user bearer); all 7 are
+discovered and contract-checked, the model is bound to 6 —
+`place_order` is never in the graph, UI approval commits.
+
+**Trade-off, honestly:** conversation history moved to an in-process
+LangGraph checkpointer (lost on restart) vs ADK database sessions.
+Approvals and episodic taste memory stayed durable in SQL. Groq
+fallback (one retry on 429/503, refused after cart mutation) was kept.
+
+**Verified:** full 40-intent eval re-run on LangGraph: 0 guardrail
+violations, 17 previews, avg 16.4 s (see evals/EVALS.md).
+
+---
+
+## 13. Frontend rebuild + login gate (24 Dec 2026)
+
+**Challenge:** The first Genie UI exposed engineering words ("MCP",
+"guardrail check") to a person who came for food, and ordering worked
+as a guest with no account or saved taste.
+
+**Fix:** Rebuilt as a chat-first UI (reference-inspired rail, serif
+thread title, large food-photo cards, dynamic responses: swipeable
+gallery, compare table, budget/calorie sliders, follow-up chips,
+checklist review, tracking timeline), white + yellow, G-swirl logo.
+Safety is in human words ("Safe for you · no peanuts"). Login /
+create-account now gates the chat; taste (diet, allergens, budget,
+city) is saved to the account. The evaluator token endpoint stayed
+for hidden MCP tests.
+
+**Verified:** create account -> chat -> order -> COD -> tracking ->
+logout -> login, taste restored; mobile no overflow.
+
+---
+
+## 14. "Unable to fetch" on the temporary link (24 Dec 2026)
+
+**Symptom:** The preview link loaded but every action failed with a
+raw fetch error.
+
+**Root cause:** Not the endpoints — the local backend and the
+short-lived tunnel had both died, so the page had nothing to fetch
+from. A URL loading is not proof the service behind it is ours/alive.
+
+**Fix:** Restarted the backend detached, re-minted the link, verified
+`/health` and a full order flow through the tunnel itself. Hardened
+the UI: network failures show a human message with one automatic
+retry instead of a raw error. Permanent fix is the real deployment,
+not tunnels.
+
+---
+
+## 15. CI red: wrong requirements file (24 Dec 2026, open)
+
+**Symptom:** GitHub Actions fails while the local suite passes.
+
+**Root cause:** CI installs only `requirements.txt`; the agent/MCP
+test dependencies live in `requirements-agent.txt`, so CI runs in an
+environment that does not match the shipped app.
+
+**Status:** Known, one-line fix identified, deliberately not bundled
+into unrelated commits — it will land as its own change after manual
+testing. Local full suite is the current source of truth.
+
+---
+
+## 16. Embeddings built but deliberately off
+
+**Design:** Hybrid retrieval code exists end to end — MiniLM
+(`all-MiniLM-L6-v2`, 384-dim) vectors in pgvector, cosine ranking,
+stale-vector check by text hash, RRF fusion with keyword + Postgres
+FTS, `scripts/generate_embeddings.py` to build the index.
+
+**Why off:** The free deploy tier has 512 MB RAM; loading
+sentence-transformers/PyTorch to encode each query risks crashing the
+live link, which costs more than keyword search. `RAG_MODE=keyword`
+ships; hard filters (diet/allergen/budget/open) run in code before
+ranking either way, so safety never depends on retrieval quality.
+Next step if enabled: hosted embedding API for query encoding, same
+pgvector table.
+
+---
+
+## 17. Latency: repeat searches + fat tool outputs (25 Dec 2026)
+
+**Symptom:** Full 40-intent LangGraph eval averaged 16.4 s/turn.
+Intent 1 searched repeatedly (10 trace entries) before deciding, and
+every search returned up to 10 restaurants with full dish records to
+the model — most tokens were re-reading menus.
+
+**Fixes (agent layer only; external MCP contract unchanged):**
+1. Hard cap of 2 `search_restaurants` calls per turn in code, plus the
+   same rule in the prompt; a third call returns "decide now".
+2. Trimmed model view: top 5 dishes with short fields (ids, price,
+   kcal/protein, rating, ETA, restaurant). Full MCP payload rides in
+   the tool artifact for runtime validation/cart/preview.
+3. Search cache: same args + same user/taste-profile fingerprint,
+   in-process, 90 s TTL — never shared across users/profiles.
+4. System prompt cut from ~430 to ~230 words, safety/confirmation/
+   Hinglish/allergen-refusal rules kept.
+5. Instant first status over SSE ("Looking for tasty options near
+   you…") before any LLM/tool work — perceived latency.
+
+**Verified:** 10-intent subset (1,2,3,4,6,10,15,20,29,40) vs the
+same intents in the 40-run: avg latency 19.9 s -> 10.1 s, tokens
+216,941 -> 69,185, previews 2 -> 3 (intent 1 now previews), 0
+guardrail violations, 0 errors. Smoke order: first status event in
+0.03 s, one search, preview ₹184. Honest caveat: subset is small
+and free-tier rate limits move latency; a full 40 re-run is still
+the stronger claim.
+
+---
+
 ## Known bottlenecks we accepted
 
-- **Latency:** ~9–15 s per order turn on flash-lite; free-tier rate limits
-  dominate under load. Mitigated by model choice and eval pacing, not solved.
+- **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs
+  19.9 s before. Still Gemini-bound; free-tier rate limits dominate under load.
 - **Retrieval:** keyword/hybrid ranking without embeddings yet; the baseline
   is measured (`evals/retrieval_baseline.json`) so an upgrade can be compared
   honestly.

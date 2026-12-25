@@ -107,3 +107,81 @@ def test_graph_checkpointer_keeps_history_per_thread():
         {'messages': [HumanMessage(content='second')], 'steps': 0}, config=cfg))
     texts = [m.content for m in out['messages']]
     assert texts == ['first', 'one', 'second', 'two']
+
+
+def _fake_search_tool(calls):
+    from langchain_core.tools import StructuredTool
+    from pydantic import BaseModel
+
+    class Args(BaseModel):
+        query: str = ''
+        limit: int = 10
+
+    payload = {'restaurants': [
+        {'id': f'R{i}', 'name': f'Place {i}', 'cuisine': 'North Indian',
+         'recommended_dishes': [
+             {'id': f'D{i}{j}', 'restaurant_id': f'R{i}', 'name': f'Dish {i}{j}',
+              'price': 100 + j, 'calories_kcal': 300, 'protein_g': 10,
+              'rating': 4.2, 'eta_min': 25, 'veg_type': 'veg',
+              'jain_friendly': False, 'eligible': True,
+              'ineligible_reason': '', 'allergens': [], 'description': 'x' * 500}
+             for j in range(3)]} for i in range(4)]}
+
+    async def run(query='', limit=10):
+        calls.append(query)
+        return [{'type': 'text', 'text': __import__('json').dumps(payload)}]
+
+    return StructuredTool.from_function(
+        coroutine=run, name='search_restaurants', description='search',
+        args_schema=Args)
+
+
+def test_search_cap_cache_and_trim():
+    pytest.importorskip('langchain_core')
+    import json as _json
+    from backend.app.langgraph_agent import wrap_agent_tools, _search_cache
+    _search_cache.clear()
+    calls = []
+    tool = wrap_agent_tools([_fake_search_tool(calls)], 'scope-a')[0]
+
+    def call(q, i):
+        return {'name': 'search_restaurants', 'args': {'query': q},
+                'id': f'c{i}', 'type': 'tool_call'}
+
+    async def go():
+        first = await tool.ainvoke(call('paneer', 1))
+        second = await tool.ainvoke(call('paneer', 2))  # cache hit
+        third = await tool.ainvoke(call('dosa', 3))     # over cap
+        return first, second, third
+
+    first, second, third = asyncio.run(go())
+    # langchain returns ToolMessage-like or (content, artifact) via ainvoke
+    def parts(out):
+        if isinstance(out, tuple):
+            return out
+        return out.content, getattr(out, 'artifact', None)
+    c1, a1 = parts(first); c3, a3 = parts(third)
+    assert calls == ['paneer']  # second served from cache, third capped
+    trimmed = _json.loads(c1)
+    assert len(trimmed['top_dishes']) == 5
+    assert trimmed['restaurants_found'] == 4
+    assert 'description' not in c1 and len(c1) < len(_json.dumps(a1)) // 2
+    assert a1['restaurants'][0]['recommended_dishes']  # full payload kept
+    assert 'Search limit' in c3 and a3 == {'restaurants': []}
+
+
+def test_search_cache_not_shared_across_scopes():
+    pytest.importorskip('langchain_core')
+    from backend.app.langgraph_agent import wrap_agent_tools, _search_cache
+    _search_cache.clear()
+    calls = []
+    a = wrap_agent_tools([_fake_search_tool(calls)], 'scope-a')[0]
+    b = wrap_agent_tools([_fake_search_tool(calls)], 'scope-b')[0]
+    asyncio.run(a.ainvoke({'query': 'paneer'}))
+    asyncio.run(b.ainvoke({'query': 'paneer'}))
+    assert calls == ['paneer', 'paneer']
+
+
+def test_instructions_shorter_and_search_cap_stated():
+    assert 'at most 2 search_restaurants' in INSTRUCTIONS
+    assert len(INSTRUCTIONS.split()) < 260

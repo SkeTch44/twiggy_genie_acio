@@ -94,7 +94,8 @@ def test_authenticated_sse_event_order(monkeypatch):
         response = c.post('/api/genie/chat/stream',headers={'Authorization':'Bearer '+token},json={'message':'cart'})
     assert response.headers['content-type'].startswith('text/event-stream')
     events = parse_frames(response.text)
-    assert [k for k,v in events] == ['tool','tool','cart','final']
+    assert [k for k,v in events] == ['status','tool','tool','cart','final']
+    assert 'Looking for' in events[0][1]['message']
     assert events[-1][1]['reply'] == 'Empty cart'
 
 

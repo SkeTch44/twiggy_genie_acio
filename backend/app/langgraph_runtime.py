@@ -5,12 +5,13 @@ MemorySaver; approvals and episodic memory stay durable in SQL). One API
 worker for turn serialization.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import time
 from .langgraph_agent import (
     build_graph, build_model, connection_settings, fallback_model,
-    get_mcp_tools, DISCOVERY_TOOLS,
+    get_mcp_tools, parse_tool_content, DISCOVERY_TOOLS,
 )
 from .mcp_contract import validate_output
 from .genie_state import GenieState
@@ -20,28 +21,13 @@ from starlette.concurrency import run_in_threadpool
 log = logging.getLogger(__name__)
 
 
-def tool_payload(name, content):
+def tool_payload(name, content, artifact=None):
     """Accept only validated structured MCP output, not free-form model text.
 
-    langchain-mcp-adapters returns content blocks: [{'type': 'text',
-    'text': '<json>'}]. A plain JSON string is also accepted.
+    Agent-layer tools return trimmed content for the model plus the full
+    MCP payload as the artifact; validate the full payload.
     """
-    data = None
-    if isinstance(content, dict):
-        data = content.get('structuredContent', content.get('structured_content', content))
-    elif isinstance(content, str):
-        try:
-            data = json.loads(content)
-        except ValueError:
-            return None
-    elif isinstance(content, list):
-        for block in content:
-            if isinstance(block, dict) and block.get('type') == 'text':
-                try:
-                    data = json.loads(block.get('text') or '')
-                except ValueError:
-                    return None
-                break
+    data = artifact if isinstance(artifact, dict) else parse_tool_content(content)
     if not isinstance(data, dict) or data.get('isError') or data.get('is_error'):
         return None
     try:
@@ -96,7 +82,8 @@ class TurnResult:
                 raise RuntimeError('Unexpected tool response')
             result = None
             if getattr(message, 'status', 'success') != 'error':
-                result = tool_payload(name, message.content)
+                result = tool_payload(name, message.content,
+                                      getattr(message, 'artifact', None))
             ok = result is not None and 'error' not in result
             self.trace.append({'tool': name, 'stage': 'result', 'ok': ok,
                                **({'error': result['error']} if result and 'error' in result else {})})
@@ -141,7 +128,17 @@ MUTATION_TOOLS = frozenset({'add_to_cart', 'preview_order'})
 async def _run_once(token, user_id, checkpointer, message, *, emit, memory,
                     model_override=None):
     from langchain_core.messages import HumanMessage
-    tools, _ = await get_mcp_tools(token)
+    def _scope():
+        try:
+            profile = service.store.user_for_token(token) or {}
+        except Exception:
+            profile = {}
+        taste = {k: profile.get(k) for k in
+                 ('diet', 'allergens', 'budget', 'city', '_budget_override')}
+        return hashlib.sha256(json.dumps(
+            [str(user_id), taste], sort_keys=True, default=str
+        ).encode()).hexdigest()
+    tools, _ = await get_mcp_tools(token, await run_in_threadpool(_scope))
     if model_override:
         model = build_model(model_override, provider='groq')
     else:

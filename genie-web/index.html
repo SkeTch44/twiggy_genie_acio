@@ -647,6 +647,7 @@ async function streamChat(message){
    const type=frame.split('\n').find(l=>l.startsWith('event: '))?.slice(7);
    const raw=frame.split('\n').find(l=>l.startsWith('data: '))?.slice(6);
    if(!type||!raw)continue;const data=JSON.parse(raw);
+   if(type==='status'&&data.message)setStatus(data.message);
    if(type==='tool'&&data.stage==='start')setStatus(TOOL_WORDS[data.tool]||'Working on it…');
    if(type==='cart'){state.cart=data;refreshHeader();}
    if(type==='error')throw new Error(cleanReply(data.message));
