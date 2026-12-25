@@ -41,6 +41,7 @@ button:active{transform:scale(.97)}
 .recent{display:block;width:100%;text-align:left;padding:7px 12px;border-radius:10px;font-size:13.5px;color:#333333;
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .recent:hover{background:#EFEFEF;color:#111111}
+.chatrow{display:flex;align-items:center;gap:2px}.chatrow .recent{flex:1}.chatrow.on .recent{background:#FFF3BF;font-weight:600}.chatdel{border:0;background:none;color:var(--muted);font-size:18px;padding:4px 8px;border-radius:8px;cursor:pointer}.chatdel:hover{background:#FFF3F3;color:#8A1F1F}
 .taste-card{margin-top:auto;background:var(--yellow);color:#111111;border-radius:22px;
  padding:18px;box-shadow:var(--shadow-sm)}
 .taste-card h4{margin:0 0 5px;color:#111111;font-size:15.5px;font-family:Fraunces,Georgia,serif}
@@ -327,14 +328,13 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
   <button class="newbtn" id="newOrderBtn" type="button">+&nbsp; New order</button>
  </div>
  <nav class="rail-card">
-  <button class="navitem" id="navExplore" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Explore tastes</button>
   <button class="navitem" id="navOrders" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>My orders<span class="count" id="cartCount">0</span></button>
   <button class="navitem" id="navGroup" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19M16 5.4a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.6.7 2.5 2 2.8 4.1"/></svg>Group order</button>
   <button class="navitem" id="navTaste" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>My taste</button>
  </nav>
  <div class="rail-card">
-  <h4>Recent cravings</h4>
-  <div id="recentList"></div>
+  <h4>Chats</h4>
+  <div id="chatList"></div>
  </div>
  <div class="rail-card">
   <div class="account-line" id="accountLine"></div>
@@ -346,8 +346,8 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
  </div>
  <div class="taste-card">
   <h4>My taste</h4>
-  <p id="tasteLine">Vegetarian · no peanuts<br>₹500 budget · Delhi</p>
-  <button id="tasteEdit" type="button">Edit my taste</button>
+  <p id="tasteLine">No restrictions<br>Delhi</p>
+  <button id="tasteEdit" type="button">Optional taste</button>
  </div>
 </aside>
 <main>
@@ -358,10 +358,9 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
   <button class="pillbtn" id="mLogout" type="button">Log out</button>
  </div>
  <div id="thread"><div class="thread-inner">
-  <h1 id="threadTitle">What are you craving tonight?</h1>
+  <h1 id="threadTitle">New chat</h1>
   <section id="idle">
-   <div class="msg genie">Tell me the dish, your budget, or your calories. I will find food that fits you — you say “order it”, pay by QR or cash when it arrives.</div>
-   <div id="showcase" class="showcase-row"></div>
+   <div class="msg genie">Hi, I’m Genie. Tell me what you feel like eating.</div>
   </section>
   <section id="chat" aria-live="polite"></section>
  </div></div>
@@ -369,7 +368,6 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
   <form id="composer">
    <textarea id="input" rows="1" placeholder="Ask Genie anything…" autocomplete="off"></textarea>
    <div class="composer-row">
-    <span id="chips" style="display:contents"></span>
     <div class="spacer"></div>
     <button class="iconbtn" id="voiceBtn" type="button" aria-label="Speak your order">
      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
@@ -379,7 +377,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
     </button>
    </div>
   </form>
-  <div class="hint">Genie checks your diet, allergies and budget before anything reaches your plate.</div>
+  <div class="hint">Say any restriction for this order, like “no dairy” or “ordering for someone else, veg”.</div>
  </div>
 </main>
 
@@ -387,7 +385,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
  <div class="auth-card">
   <div class="auth-logo"><img src="logo-128.webp" alt="Twiggy Genie logo"></div>
   <h1>Twiggy Genie</h1>
-  <p class="auth-sub">Order food by just saying it.<br>Log in first, so Genie remembers your taste.</p>
+  <p class="auth-sub">Order food by just saying it.<br>No taste profile needed.</p>
   <div class="auth-tabs" role="tablist">
    <button type="button" id="tabLogin" class="on">Log in</button>
    <button type="button" id="tabSignup">Create account</button>
@@ -401,19 +399,9 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
    <div class="field"><label for="authPass">Password</label>
     <input id="authPass" type="password" placeholder="Your password" autocomplete="current-password" required>
     <div id="passHint" style="color:var(--muted);font-size:12.5px;margin-top:6px" hidden>At least 10 characters.</div></div>
-   <div id="tasteFields" hidden>
-    <div class="field"><label>I eat</label><div class="seg" id="authDiet">
-     <button type="button" data-v="veg" class="on">Vegetarian</button><button type="button" data-v="jain">Jain</button><button type="button" data-v="eggetarian">Eggetarian</button><button type="button" data-v="nonveg">Non-veg</button></div></div>
-    <div class="field"><label>Keep off my plate</label><div class="seg" id="authAlg">
-     <button type="button" data-v="peanut">Peanuts</button><button type="button" data-v="dairy">Dairy</button><button type="button" data-v="gluten">Gluten</button><button type="button" data-v="soy">Soy</button><button type="button" data-v="tree nut">Tree nuts</button><button type="button" data-v="egg">Eggs</button><button type="button" data-v="shellfish">Shellfish</button></div></div>
-    <div class="field"><label for="authBudget">Budget per order (₹)</label>
-     <input id="authBudget" type="number" min="50" step="50" value="500"></div>
-    <div class="field"><label for="authCity">City</label>
-     <select id="authCity"><option>Delhi</option><option>Mumbai</option><option>Bengaluru</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></div>
-   </div>
    <button class="bigbtn" id="authSubmit" type="submit">Log in</button>
   </form>
-  <p class="auth-note">Your diet, allergies and budget stay saved to your account,<br>so every suggestion fits you.</p>
+  <p class="auth-note">Restrictions are optional and can be stated per order in chat.</p>
  </div>
 </section>
 <div class="scrim" id="scrim"></div>
@@ -425,8 +413,8 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 "use strict";
 const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
- profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'veg',allergens:['peanut'],city:'Delhi',budget:500},
- cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,
+ profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'nonveg',allergens:[],city:'Delhi',budget:1000000},chats:[],currentChatId:null,orderRestrictions:{},
+ cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,blockedSweets:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,
  group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false,
  location:JSON.parse(localStorage.getItem('twiggy_location')||'null')};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
@@ -456,18 +444,23 @@ async function api(path,opts={},retry=1){
 async function ensureToken(){
  if(!state.token||!state.account)throw new Error('Please log in first.');
  const p=await api('/api/profile');
- if(p&&p.diet){state.profile={diet:p.diet,allergens:p.allergens||[],city:p.city||'Delhi',budget:p.budget||500};state.name=p.name||state.name;
+ if(p&&p.diet){state.profile={diet:p.diet,allergens:p.allergens||[],city:p.city||'Delhi',budget:p.budget||1000000};state.orderRestrictions=p.order_restrictions||{};state.name=p.name||state.name;
   if(p.lat!=null&&p.lng!=null&&!state.location)state.location={lat:p.lat,lng:p.lng};}
 }
 function safeText(){
  const a=state.profile.allergens||[];
- const diet={veg:'vegetarian',jain:'Jain',eggetarian:'eggetarian',nonveg:'non-veg'}[state.profile.diet]||state.profile.diet;
- return `Safe for you · ${diet}${a.length?' · no '+a.join(', '):''} · under ${money(state.profile.budget)}`;
+ const diet={veg:'vegetarian',jain:'Jain',eggetarian:'eggetarian',nonveg:'no restrictions'}[state.profile.diet]||state.profile.diet;
+ return `Safe for this order · ${diet}${a.length?' · no '+a.join(', '):''}`;
 }
 function refreshHeader(){
- const diet={veg:'Vegetarian',jain:'Jain',eggetarian:'Eggetarian',nonveg:'Non-veg'}[state.profile.diet]||state.profile.diet;
+ const diet={veg:'Vegetarian',jain:'Jain',eggetarian:'Eggetarian',nonveg:'No restrictions'}[state.profile.diet]||state.profile.diet;
  const a=state.profile.allergens||[];
- $('#tasteLine').innerHTML=esc(diet)+(a.length?' · no '+esc(a.join(', ')):'')+'<br>'+money(state.profile.budget)+' budget · '+esc(state.profile.city);
+ const budget=state.profile.budget>=1000000?'No budget cap':money(state.profile.budget)+' budget';
+ const order=state.orderRestrictions||{};
+ $('#tasteLine').innerHTML=(order.allergens?.length||order.diet)
+  ?'This order: '+esc([order.diet,order.allergens?.length?'no '+order.allergens.join(', '):''].filter(Boolean).join(' · '))
+   +'<br>Saved: '+esc(diet)+' · '+esc(state.profile.city)
+  :esc(diet)+(a.length?' · no '+esc(a.join(', ')):'')+'<br>'+budget+' · '+esc(state.profile.city);
  const al=$('#accountLine');if(al)al.textContent=state.name?('Signed in as '+state.name):(state.email?'Signed in as '+state.email:'');
  const n=(state.cart?.items||[]).reduce((s,i)=>s+i.qty,0);const c=$('#cartCount');
  if(c&&c.textContent!=String(n))c.textContent=n;}
@@ -492,10 +485,6 @@ function requestLocation(onDone){
   if(state.started&&state.lastSuggestions.length){
    const dishes=await fetchDishes({query:'tasty',limit:30});
    if(dishes.length)renderSuggestionGallery(dishes.slice(0,6),{});}
-  else if(!state.started){showcase=await fetchDishes({limit:20});
-   const seenS=new Set();showcase=showcase.filter(d=>{const k=d.name.split(' (')[0].toLowerCase();
-    if(seenS.has(k))return false;seenS.add(k);return true;}).slice(0,9);
-   showIdx=0;renderShowcase();}
   onDone&&onDone(state.location);
  },()=>{
   refreshLocationStatus();
@@ -574,31 +563,108 @@ function flatten(res){
   out.push({...d,restaurant_name:r.name,cuisine:r.cuisine,city:r.city,distance_km:r.distance_km,rating:d.rating??r.rating,eta_min:d.eta_min??r.eta_min});}
  return out;
 }
-async function fetchDishes({query='',limit=10,maxPrice=null}={}){
+async function fetchSearch({query='',limit=10,maxPrice=null}={}){
  await ensureToken();
  const q=new URLSearchParams({query,limit:String(limit),city:state.profile.city,...locParams()});
  if(maxPrice)q.set('max_price',String(maxPrice));
- return flatten(await api('/api/restaurants?'+q));
+ return api('/api/restaurants?'+q);
 }
-let showcase=[],showIdx=0,showTimer=null;
-function renderShowcase(){
- const box=$('#showcase');if(!showcase.length){box.innerHTML='<div class="msg genie">Finding tasty things near you…</div>';return;}
- const picks=[0,1,2].map(i=>showcase[(showIdx+i)%showcase.length]);
- box.innerHTML=picks.map((d,i)=>bannerHTML(d,i)).join('');bindOrderButtons(box);
+async function fetchDishes(opts={}){return flatten(await fetchSearch(opts));}
+function blockedSweetText(matches,hing){
+ const allergens=(state.profile.allergens||[]).join(', ')||'your profile';
+ const lines=matches.map(m=>{
+  const detail=String(m.reason||'').replace(/^[^.]+\bcontains your allergen:/,'contains your allergen:')
+   .replace(/^[^.]+\bdoes not match/,'does not match').replace(/^[^.]+\bexceeds/,'exceeds');
+  return `- **${m.name}** — ${detail}`;}).join('\n');
+ return hing
+  ?`Aapke profile me allergens hain: ${allergens}, isliye menu ki saari sweets block ho rahi hain:\n${lines}\nAgar dairy aapke liye theek hai to taste profile update kar dijiye, phir main sweet dikha dunga. Warna boliye to koi light non-sweet option dikhata hoon.`
+  :`Every sweet on the menu is blocked by your allergen profile (${allergens}):\n${lines}\nIf dairy is actually okay for you, update your taste profile and I can show sweets. Otherwise, ask me for a light non-sweet option and I will find one.`;
 }
-function restartShow(){clearInterval(showTimer);
- if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- showTimer=setInterval(()=>{if(!state.started&&showcase.length>3){showIdx=(showIdx+3)%showcase.length;renderShowcase();}},5200);}
-const CHIPS=[['Under ₹300','Paneer Butter Masala under ₹300'],['Low calorie','Something under 500 calories'],
- ['High protein','High protein dinner'],['Jain','Jain and light'],['+','__prefs__']];
-function renderChips(){$('#chips').innerHTML=CHIPS.map(([l])=>`<button class="cchip" type="button">${esc(l)}</button>`).join('');
- document.querySelectorAll('.cchip').forEach((b,i)=>b.onclick=()=>{
-  const prompt=CHIPS[i][1];if(prompt==='__prefs__'){openPrefs();return;}handleUserText(prompt);});}
-const RECENT=['Paneer butter masala under ₹300','Something Jain and light for dinner','High protein, low calorie','Pav bhaji under ₹200','Chole bhature near me'];
-function renderRecent(){$('#recentList').innerHTML=RECENT.map(c=>`<button class="recent" type="button" title="${esc(c)}">${esc(c)}</button>`).join('');
- document.querySelectorAll('.recent').forEach(b=>b.onclick=()=>handleUserText(b.textContent));}
+let showcase=[];
+function chatLabel(chat){
+ const d=new Date(chat.created_at?chat.created_at*1000:Date.now());
+ return 'Chat · '+d.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+', '
+  +d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+}
+function renderChats(){
+ const box=$('#chatList');if(!box)return;
+ box.innerHTML=state.chats.length?state.chats.map(c=>
+  `<div class="chatrow${c.id===state.currentChatId?' on':''}">
+    <button class="recent" type="button" data-chat="${esc(c.id)}">${esc(chatLabel(c))}</button>
+    <button class="chatdel" type="button" data-delchat="${esc(c.id)}" aria-label="Delete chat" title="Delete chat">×</button>
+   </div>`).join(''):'<div class="locstatus">No chats yet.</div>';
+ box.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>loadChat(b.dataset.chat));
+ box.querySelectorAll('[data-delchat]').forEach(b=>b.onclick=()=>deleteChat(b.dataset.delchat));
+}
+async function loadChats(){
+ try{const out=await api('/api/chats');state.chats=out.chats||[];}catch(e){state.chats=[];}
+ renderChats();
+}
+function ensureChat(){
+ if(state.currentChatId)return state.chats.find(c=>c.id===state.currentChatId);
+ const chat={id:'chat-'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),
+  title:'New chat',messages:[],created_at:Date.now()/1000,updated_at:Date.now()/1000};
+ state.chats.unshift(chat);state.currentChatId=chat.id;renderChats();return chat;
+}
+async function saveCurrentChat(){
+ const chat=state.chats.find(c=>c.id===state.currentChatId);if(!chat)return;
+ chat.updated_at=Date.now()/1000;renderChats();
+ try{await api('/api/chats/'+encodeURIComponent(chat.id),{method:'PUT',
+  body:JSON.stringify({title:chatLabel(chat),messages:chat.messages})});}catch(e){}
+}
+function recordMessage(role,text){
+ const chat=ensureChat();chat.messages.push({role,text:String(text||'')});
+ saveCurrentChat();
+}
+function resetChatView(){
+ state.started=false;state.preview=null;state.lastSuggestions=[];state.blockedSweets=[];
+ state.lastIntent=null;$('#chat').innerHTML='';$('#idle').style.display='';
+ $('#threadTitle').textContent='New chat';
+}
+function newChat(){
+ state.currentChatId=null;resetChatView();renderChats();
+ api('/api/order-restrictions',{method:'PUT',body:JSON.stringify({allergens:[]})}).catch(()=>{});
+ state.orderRestrictions={};
+}
+function loadChat(id){
+ const chat=state.chats.find(c=>c.id===id);if(!chat)return;
+ state.currentChatId=id;resetChatView();state.currentChatId=id;
+ $('#threadTitle').textContent=chatLabel(chat);
+ for(const m of chat.messages||[])addMsg(m.role==='user'?'user':'genie',m.text);
+ renderChats();
+}
+async function deleteChat(id){
+ if(!confirm('Delete this chat? Its history and context will be removed.'))return;
+ try{await api('/api/chats/'+encodeURIComponent(id),{method:'DELETE'});}catch(e){}
+ state.chats=state.chats.filter(c=>c.id!==id);
+ if(state.currentChatId===id){state.currentChatId=null;resetChatView();state.orderRestrictions={};}
+ renderChats();toast('Chat deleted.');
+}
+async function applyOrderRestrictions(text){
+ const t=text.toLowerCase();
+ if(/\b(no restrictions|clear restrictions|remove restrictions|sab chalega)\b/.test(t)){
+  state.orderRestrictions={};
+  await api('/api/order-restrictions',{method:'PUT',body:JSON.stringify({allergens:[]})});
+  await ensureToken();refreshHeader();return;}
+ const someone=/\b(someone else|for my friend|for a friend|for him|for her|dusre ke liye|dost ke liye)\b/.test(t);
+ let diet=null;
+ if(/\bjain\b/.test(t))diet='jain';
+ else if(/\b(eggetarian|egg ok)\b/.test(t))diet='eggetarian';
+ else if(/\b(veg|vegetarian|shakahari)\b/.test(t)&&(someone||/\b(veg|vegetarian)\s+(only|hai|khana|food|please)\b/.test(t)))diet='veg';
+ else if(/\bnon-?veg\b/.test(t)&&someone)diet='nonveg';
+ const words={peanut:'peanut',peanuts:'peanut',dairy:'dairy',milk:'dairy',egg:'egg',eggs:'egg',soy:'soy',gluten:'gluten',shellfish:'shellfish'};
+ const allergens=new Set(someone?[]:(state.orderRestrictions.allergens||[]));
+ for(const [word,allergen] of Object.entries(words)){
+  if(new RegExp(`\\b(no|without|bina|allergic to|avoid)\\s+(?:\\w+\\s+){0,2}${word}\\b`).test(t))allergens.add(allergen);}
+ if(!diet&&!allergens.size&&!someone)return;
+ const next={diet:diet||(someone?'nonveg':state.orderRestrictions.diet||null),
+  allergens:[...allergens]};
+ state.orderRestrictions=next;
+ await api('/api/order-restrictions',{method:'PUT',body:JSON.stringify(next)});
+ await ensureToken();refreshHeader();
+}
 /* ---------- chat ---------- */
-function startChat(){if(state.started)return;state.started=true;$('#idle').style.display='none';clearInterval(showTimer);}
+function startChat(){if(state.started)return;state.started=true;$('#idle').style.display='none';}
 function addMsg(cls,text){startChat();const d=document.createElement('div');d.className='msg '+cls;
  if(cls==='genie')d.innerHTML=markdownLite(text);else d.textContent=text;$('#chat').appendChild(d);scrollEnd();return d;}
 function addHTML(html){startChat();const d=document.createElement('div');d.innerHTML=html;
@@ -622,11 +688,7 @@ function markdownLite(text){
   else{if(inList){html+='</ul>';inList=false;}html+='<p>'+inline(l)+'</p>';}}
  if(inList)html+='</ul>';return '<div class="rich">'+html+'</div>';
 }
-function followChips(items){
- const el=addHTML('<div class="followchips">'+items.map(([l])=>`<button class="fchip" type="button">${esc(l)}</button>`).join('')+'</div>');
- el.querySelectorAll('.fchip').forEach((b,i)=>b.onclick=()=>{el.remove();items[i][1]();});
- return el;
-}
+function followChips(){return null;}
 function compareTable(dishes){
  const best=dishes.reduce((a,d)=>((d.protein_g||0)/Math.max(1,d.price)>(a.protein_g||0)/Math.max(1,a.price)?d:a),dishes[0]);
  const row=d=>`<tr class="${d===best?'best':''}"><td><b>${esc(d.name)}</b>${d===best?'<span class="besttag">Best value</span>':''}<br><span style="color:var(--muted)">${esc(d.restaurant_name||'')}</span></td>
@@ -659,17 +721,15 @@ function renderSuggestionGallery(dishes,ask={}){
  wrap.querySelectorAll('[data-gal]').forEach(b=>b.onclick=()=>gal.scrollBy({left:+b.dataset.gal*356,behavior:'smooth'}));
  gal.addEventListener('scroll',()=>{const i=Math.round(gal.scrollLeft/356);
   wrap.querySelectorAll('.gal-dots i').forEach((d,j)=>d.classList.toggle('on',j===i));},{passive:true});
- followChips([
-  ['Compare these',()=>{const c=addHTML('<div class="card"><h3>Side by side</h3><div class="muted">Best value = most protein for your rupees.</div>'+compareTable(state.lastSuggestions)+'</div>');bindOrderButtons(c);
-    followChips([['Order the first one',()=>orderDish(state.lastSuggestions[0])],['Cheaper options',()=>handleUserText('Something tasty under ₹200')],['More protein',()=>handleUserText('High protein dinner')]]);}],
-  ['Cheaper options',()=>handleUserText('Something tasty under ₹200')],
-  ['More protein',()=>handleUserText('High protein dinner')],
-  ['Something Jain',()=>handleUserText('Jain and light')],
-  ['Order the first one',()=>orderDish(state.lastSuggestions[0])]]);
 }
 async function suggestFor(text){
  const ask=parseAsk(text);setStatus('Looking for places near you…');
- let dishes=await fetchDishes({query:ask.query,limit:30,maxPrice:ask.budget});
+ // New category/intent overrides old cards immediately, even if this
+ // search finds nothing (stale Schezwan card after a sweet request).
+ state.lastSuggestions=[];state.lastIntent=ask.sweet?'sweet':ask.query||null;
+ if(!ask.sweet)state.blockedSweets=[];
+ const search=await fetchSearch({query:ask.query,limit:30,maxPrice:ask.budget});
+ let dishes=flatten(search);
  let unavailable=false;
  const DESSERTS=['gulab jamun','rasmalai','chocolate brownie','fruit custard','peanut chikki'];
  if(ask.sweet)dishes=dishes.filter(d=>DESSERTS.includes(d.name.split(' (')[0].toLowerCase()));
@@ -683,19 +743,18 @@ async function suggestFor(text){
  else dishes.sort((a,b)=>((b.rating||0)-(a.rating||0))||a.price-b.price);
  let note='';
  if(ask.sweet&&!dishes.length){
-  // Honest empty: name the closest sweet, never substitute chaat.
-  const all=(await fetchDishes({query:'sweet',limit:30}))
-   .filter(d=>DESSERTS.includes(d.name.split(' (')[0].toLowerCase()))
-   .sort((a,b)=>a.price-b.price);
+  // Explain the whole blocked category; never substitute savoury food
+  // or resurrect cards from the previous search.
+  state.lastSuggestions=[];
+  state.blockedSweets=search.blocked_matches||[];
   clearStatus();
   const hing=isHinglish(text.toLowerCase());
-  if(all.length)addMsg('genie',hing
-   ?`Is budget me koi meetha nahi mil raha. Sabse paas wala meetha ${all[0].name} hai, ${money(all[0].price)} me.`
-   :`No sweet fits that budget near you. The closest sweet is ${all[0].name} at ${money(all[0].price)}.`);
-  else addMsg('genie',hing?'Yahan koi meetha available nahi hai jo aapke liye safe ho.'
-   :'No sweet that is safe for you is available near you right now.');
-  followChips([['Sweet under ₹200',()=>handleUserText('Sweet under ₹200')],
-   ['Something tasty under ₹200',()=>handleUserText('Something tasty under ₹200')]]);
+  if(state.blockedSweets.length)addMsg('genie',blockedSweetText(state.blockedSweets,hing));
+  else if(search.nearest_dessert)addMsg('genie',hing
+   ?`Is budget me koi meetha nahi mil raha. Sabse paas wala meetha ${search.nearest_dessert.name} hai, ${money(search.nearest_dessert.price)} me.`
+   :`No sweet fits that budget near you. The closest sweet is ${search.nearest_dessert.name} at ${money(search.nearest_dessert.price)}.`);
+  else addMsg('genie',hing?'Yahan koi meetha available nahi hai.'
+   :'No sweet is available near you right now.');
   return;}
  if(unavailable||(!dishes.length&&ask.query)){
   dishes=(await fetchDishes({query:'tasty',limit:30,maxPrice:ask.budget}))
@@ -720,7 +779,7 @@ async function streamChat(message){
  let r;
  try{r=await fetch('/api/genie/chat/stream',{method:'POST',
   headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},
-  body:JSON.stringify({message,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});}
+  body:JSON.stringify({message,chat_id:state.currentChatId,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});}
  catch(e){throw new Error('Could not reach Genie just now. Check your connection and try again — or tap a chip below.');}
  if(!r.ok||!r.body)throw new Error('Genie is unavailable right now. Your plate is safe — try again in a moment.');
  const reader=r.body.getReader(),dec=new TextDecoder();let buf='',final=null;
@@ -742,18 +801,38 @@ function isHinglish(t){return /(bhai|mujhe|merko|chahiye|kha|kahan|andar|krunga|
 async function refreshLatestOrder(){
  try{const out=await api('/api/orders/latest');if(out.order)state.lastOrder={...out.order,method:state.lastOrder?.method};}catch(e){}
  return state.lastOrder;}
-function orderChips(){
- if(!state.lastOrder)return;
- followChips([
-  ['Track my order',async()=>{const o=await refreshLatestOrder();if(o){addMsg('genie',`Order ID: ${o.order_id} · Status: ${o.status.replaceAll('_',' ')} · Total ${money(o.total)}`);showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address,o);orderChips();}}],
-  ['Order again',()=>reorderLast()],
-  ['Something else',()=>handleUserText('Something tasty under ₹300')]]);}
+function orderChips(){}
 async function reorderLast(){
  const o=await refreshLatestOrder();if(!o?.items?.length){addMsg('genie','No previous order found yet.');return;}
  setStatus('Adding your last order again…');
  for(const i of o.items){const out=await api(`/api/cart/add?dish_id=${encodeURIComponent(i.dish_id)}&quantity=${i.qty}&operation=set_quantity`,{method:'POST'});
   if(out.error){clearStatus();addMsg('genie',humanReason(out.message||'Could not add that again.'));return;}}
  clearStatus();addMsg('genie','Added your last order again. Here is your review:');await showReviewFromCart();}
+function answerContextQuestion(text){
+ const t=text.toLowerCase().trim().replace(/[?.!]+$/,''),hing=isHinglish(t);
+ if(/\b(current location|my location|meri location|mera location|where am i)\b/.test(t)){
+  if(state.location)addMsg('genie',hing
+   ?`Aapki current location browser se mili hai (${state.location.lat.toFixed(4)}, ${state.location.lng.toFixed(4)}); profile city ${state.profile.city} hai. Distance main kisi named restaurant ke liye bata sakta hoon.`
+   :`Your current location is set from your browser (${state.location.lat.toFixed(4)}, ${state.location.lng.toFixed(4)}); your profile city is ${state.profile.city}. I can give distance for a named restaurant.`);
+  else addMsg('genie',hing
+   ?`Mujhe aapki browser location nahi mili hai. Main abhi ${state.profile.city} city centre se distance estimate kar raha hoon. Exact location ke liye “Use my location” tap kijiye.`
+   :`I do not have your browser location yet. I am estimating distances from the ${state.profile.city} city centre. Tap “Use my location” for your exact current location.`);
+  return true;}
+ if(['why','kyun','kyu','kyon'].includes(t)&&state.blockedSweets.length){
+  addMsg('genie',blockedSweetText(state.blockedSweets,hing));return true;}
+ if(/\b(where is it available|where.*available|kahan milega|kaha milega|kahan available)\b/.test(t)){
+  if(state.blockedSweets.length){
+   addMsg('genie',(hing?'Sweet kahin bhi aapke liye safely available nahi hai, kyunki:\n'
+    :'No sweet is safely available for you anywhere on the menu, because:\n')
+    +state.blockedSweets.map(m=>`- **${m.name}** — ${m.reason}`).join('\n'));
+   return true;}
+  if(state.lastSuggestions.length){
+   const places=[...new Set(state.lastSuggestions.map(d=>`${d.name} at ${d.restaurant_name}, ${d.city||state.profile.city}`))];
+   addMsg('genie',(hing?'Yeh yahan available hai:\n':'It is available here:\n')
+    +places.map(p=>'- '+p).join('\n'));
+   return true;}}
+ return false;
+}
 async function answerOrderQuestion(text){
  const t=text.toLowerCase(),hing=isHinglish(t);
  const location=/(restaurant|resturant).*(kha|kahan|where)|exact location|address kya/.test(t);
@@ -776,24 +855,33 @@ async function answerOrderQuestion(text){
  showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address,o);orderChips();return true;}
 async function handleUserText(text){
  text=(text||'').trim();if(!text||state.busy)return;
- $('#threadTitle').textContent=text.length>42?text.slice(0,42).trim()+'…':text;
+ const chat=ensureChat();$('#threadTitle').textContent=chatLabel(chat);
  addMsg('user',text);
  const t=text.toLowerCase();
  try{
   state.busy=true;$('#send').disabled=true;
+  await applyOrderRestrictions(text);
   if(/^(order it|order this|yes order|place (the )?order|confirm)/.test(t)&&state.lastSuggestions.length&&!state.preview){
    state.busy=false;await orderDish(state.lastSuggestions[0]);return;}
+  if(answerContextQuestion(text))return;
   if(await answerOrderQuestion(text))return;
   const ask=parseAsk(text);
   if(ask.query||ask.budget||ask.kcal||ask.protein||ask.jain){await suggestFor(text);return;}
+  if(/\b(sweet|dessert|meetha|tasty|protein|jain|light|calorie)\b/.test(t)){
+   state.lastSuggestions=[];state.lastIntent=t;}
   const out=await streamChat(text);
+  if(out?.blocked_matches?.length&&/\b(sweet|dessert|meetha|mithai)\b/.test(t)){
+   state.blockedSweets=out.blocked_matches;state.lastSuggestions=[];}
   if(out?.reply)addMsg('genie',cleanReply(out.reply));
   if(out?.cart){state.cart=out.cart;refreshHeader();}
   if(out?.preview){state.preview=out.preview;state.previewFromChat=true;showReview(out.preview);}
   else if(out?.suggestions?.length)renderSuggestionGallery(out.suggestions,ask);
-  else if(out?.reply)followChips([['Something tasty under ₹300',()=>handleUserText('Something tasty under ₹300')],['Low calorie',()=>handleUserText('Something under 500 calories')],['High protein',()=>handleUserText('High protein dinner')]]);
  }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
- finally{state.busy=false;$('#send').disabled=false;}
+ finally{state.busy=false;$('#send').disabled=false;
+  const current=state.chats.find(c=>c.id===state.currentChatId);
+  if(current){current.messages=[...document.querySelectorAll('#chat .msg')].map(el=>({
+   role:el.classList.contains('user')?'user':'assistant',text:el.innerText.trim()})).filter(m=>m.text);
+   saveCurrentChat();}}
 }
 /* ---------- ordering + payment ---------- */
 function bindOrderButtons(root){root.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{
@@ -1103,32 +1191,39 @@ function renderGroup(g){
 /* ---------- preferences ---------- */
 function openPrefs(){
  const p=state.profile,card=$('#prefCard');
- const diets=[['veg','Vegetarian'],['jain','Jain'],['eggetarian','Eggetarian'],['nonveg','Non-veg']];
+ const diets=[['nonveg','No restrictions'],['veg','Vegetarian'],['jain','Jain'],['eggetarian','Eggetarian']];
  const allergens=['peanut','dairy','gluten','soy','tree nut','egg','shellfish'];
  const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune'];
  card.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
-  <h3>My taste</h3><p style="color:var(--muted);font-size:14px">Genie only suggests food that fits this.</p>
+  <h3>Optional taste</h3><p style="color:var(--muted);font-size:14px">Only if you want it saved. You can also state restrictions per order in chat.</p>
   <div class="field"><label>I eat</label><div class="seg" id="dietSeg">
    ${diets.map(([v,l])=>`<button type="button" data-v="${v}" class="${p.diet===v?'on':''}">${l}</button>`).join('')}</div></div>
   <div class="field"><label>Keep off my plate</label><div class="seg" id="algSeg">
    ${allergens.map(a=>`<button type="button" data-v="${a}" class="${(p.allergens||[]).includes(a)?'on':''}">${a==='dairy'?'Dairy':a==='gluten'?'Gluten':a==='soy'?'Soy':a==='shellfish'?'Shellfish':a[0].toUpperCase()+a.slice(1)+'s'}</button>`).join('')}</div></div>
-  <div class="field"><label>Budget per order (₹)</label><input id="prefBudget" type="number" min="50" step="50" value="${p.budget}"></div>
+  <div class="field"><label>Budget per order (₹, blank = no cap)</label><input id="prefBudget" type="number" min="50" step="50" value="${p.budget>=1000000?'':p.budget}"></div>
   <div class="field"><label>City</label><select id="prefCity">${cities.map(c=>`<option ${c===p.city?'selected':''}>${c}</option>`).join('')}</select></div>
-  <button class="bigbtn" id="prefSave">Save my taste</button>`;
+  <button class="bigbtn" id="prefSave">Save optional taste</button>
+  <button class="pillbtn" id="prefClear" type="button" style="margin-top:10px">Clear all restrictions</button>`;
  openModal('#prefModal');
  card.querySelector('[data-close]').onclick=closeOverlays;
  card.querySelectorAll('#dietSeg button').forEach(b=>b.onclick=()=>{
   card.querySelectorAll('#dietSeg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');});
  card.querySelectorAll('#algSeg button').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
- const readPrefs=()=>({diet:card.querySelector('#dietSeg .on')?.dataset.v||'veg',
+ const readPrefs=()=>({diet:card.querySelector('#dietSeg .on')?.dataset.v||'nonveg',
   allergens:[...card.querySelectorAll('#algSeg .on')].map(b=>b.dataset.v),
-  budget:Math.max(50,+$('#prefBudget').value||500),city:$('#prefCity').value});
+  budget:$('#prefBudget').value?Math.max(50,+$('#prefBudget').value):1000000,city:$('#prefCity').value});
+ $('#prefClear').onclick=async()=>{try{
+   const next={diet:'nonveg',allergens:[],budget:1000000,city:$('#prefCity').value};
+   await api('/api/profile',{method:'PUT',body:JSON.stringify({name:state.name||'',...next,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});
+   await api('/api/order-restrictions',{method:'PUT',body:JSON.stringify({allergens:[]})});
+   state.profile=next;state.orderRestrictions={};localStorage.setItem('twiggy_profile',JSON.stringify(next));
+   refreshHeader();closeOverlays();toast('Restrictions cleared.');
+  }catch(e){toast(cleanReply(e.message));}};
  $('#prefSave').onclick=async()=>{try{
    const next=readPrefs();
    await api('/api/profile',{method:'PUT',body:JSON.stringify({name:state.name||'',...next,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});
    state.profile=next;localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
-   refreshHeader();closeOverlays();toast('Saved to your account. Genie will suggest only what fits you.');
-   showcase=await fetchDishes({limit:10});showIdx=0;renderShowcase();
+   refreshHeader();closeOverlays();toast('Optional taste saved.');
   }catch(e){toast(cleanReply(e.message));}};
 }
 /* ---------- wire up ---------- */
@@ -1139,10 +1234,7 @@ $('#locBtn').onclick=()=>requestLocation();
 $('#navOrders').onclick=openDrawer;$('#navGroup').onclick=openDrawer;
 $('#navTaste').onclick=openPrefs;$('#tasteEdit').onclick=openPrefs;
 $('#mTaste').onclick=openPrefs;$('#mPlate').onclick=openDrawer;
-$('#navExplore').onclick=()=>handleUserText('Something tasty near me under '+money(state.profile.budget));
-$('#newOrderBtn').onclick=()=>{state.started=false;state.preview=null;state.lastSuggestions=[];
- $('#chat').innerHTML='';$('#idle').style.display='';$('#threadTitle').textContent='What are you craving tonight?';
- renderShowcase();restartShow();$('#thread').scrollTo({top:0,behavior:'smooth'});};
+$('#newOrderBtn').textContent='+  New chat';$('#newOrderBtn').onclick=newChat;
 $('#scrim').onclick=closeOverlays;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOverlays();});
 $('#voiceBtn').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -1154,7 +1246,7 @@ $('#voiceBtn').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpee
 let authMode='login';
 function setAuthMode(mode){authMode=mode;const signup=mode==='signup';
  $('#tabLogin').classList.toggle('on',!signup);$('#tabSignup').classList.toggle('on',signup);
- $('#nameField').hidden=!signup;$('#tasteFields').hidden=!signup;$('#passHint').hidden=!signup;
+ $('#nameField').hidden=!signup;$('#passHint').hidden=!signup;
  $('#authPass').autocomplete=signup?'new-password':'current-password';
  $('#authPass').placeholder=signup?'Choose a password':'Your password';
  $('#authSubmit').textContent=signup?'Create account':'Log in';
@@ -1162,16 +1254,9 @@ function setAuthMode(mode){authMode=mode;const signup=mode==='signup';
 function authError(msg){const e=$('#authError');e.textContent=msg;e.classList.add('show');}
 $('#tabLogin').onclick=()=>setAuthMode('login');
 $('#tabSignup').onclick=()=>setAuthMode('signup');
-document.querySelectorAll('#authDiet button').forEach(b=>b.onclick=()=>{
- document.querySelectorAll('#authDiet button').forEach(x=>x.classList.remove('on'));b.classList.add('on');});
-document.querySelectorAll('#authAlg button').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
 async function enterChat(){
  $('#authGate').hidden=true;refreshHeader();
- await refreshCart();await refreshLatestOrder();
- const all=await fetchDishes({limit:20});
- const seenS=new Set();showcase=all.filter(d=>{const k=d.name.split(' (')[0].toLowerCase();
-  if(seenS.has(k))return false;seenS.add(k);return true;})
-  .sort((a,b)=>(imgFor(b)?1:0)-(imgFor(a)?1:0)).slice(0,9);renderShowcase();restartShow();
+ await refreshCart();await refreshLatestOrder();await loadChats();
  if(state.group){const g=await api('/api/groups/'+state.group);
   if(!g.error){addMsg('genie','You joined a group order. Tell me what you want, or tap a dish — yours is checked for your own allergies.');
    if(g.items?.length)renderGroup(g);}
@@ -1185,10 +1270,7 @@ $('#authForm').onsubmit=async e=>{e.preventDefault();
  const btn=$('#authSubmit');btn.disabled=true;btn.textContent=authMode==='signup'?'Creating your account…':'Logging in…';
  try{
   const body=authMode==='signup'
-   ?{email,password:pass,profile:{name:$('#authName').value.trim(),
-      diet:document.querySelector('#authDiet .on')?.dataset.v||'veg',
-      allergens:[...document.querySelectorAll('#authAlg .on')].map(b=>b.dataset.v),
-      budget:Math.max(50,+$('#authBudget').value||500),city:$('#authCity').value}}
+   ?{email,password:pass,profile:{name:$('#authName').value.trim()}}
    :{email,password:pass};
   const out=await api('/api/auth/'+authMode,{method:'POST',body:JSON.stringify(body)});
   state.token=out.token;state.account=true;state.email=email;
@@ -1196,7 +1278,7 @@ $('#authForm').onsubmit=async e=>{e.preventDefault();
   localStorage.setItem('twiggy_email',email);
   await ensureToken();
   localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
-  toast(authMode==='signup'?'Welcome to Twiggy Genie. Your taste is saved.':'Welcome back. Your taste is saved.');
+  toast(authMode==='signup'?'Welcome to Twiggy Genie.':'Welcome back.');
   await enterChat();
  }catch(err){
   if(err.status===401)authError('That email and password do not match. Check them, or create an account.');
@@ -1206,16 +1288,16 @@ $('#authForm').onsubmit=async e=>{e.preventDefault();
  }finally{btn.disabled=false;btn.textContent=authMode==='signup'?'Create account':'Log in';}};
 async function logout(){
  try{await api('/api/auth/logout',{method:'POST'});}catch(e){}
- state.token=null;state.account=false;state.cart=null;state.preview=null;state.lastSuggestions=[];state.lastOrder=null;state.started=false;
+ state.token=null;state.account=false;state.cart=null;state.preview=null;state.lastSuggestions=[];state.lastOrder=null;state.started=false;state.chats=[];state.currentChatId=null;state.orderRestrictions={};renderChats();
  localStorage.removeItem('twiggy_token');localStorage.removeItem('twiggy_account');
  closeOverlays();$('#chat').innerHTML='';$('#idle').style.display='';
- $('#threadTitle').textContent='What are you craving tonight?';clearInterval(showTimer);
+ $('#threadTitle').textContent='New chat';
  setAuthMode('login');$('#authPass').value='';$('#authGate').hidden=false;refreshHeader();refreshLocationStatus();
  toast('Logged out. See you soon.');}
 $('#logoutBtn').onclick=logout;$('#mLogout').onclick=logout;
 (async()=>{
- if(innerWidth<640)$('#input').placeholder='Paneer under \u20B9300?';
- renderChips();renderRecent();refreshHeader();refreshLocationStatus();setAuthMode('login');
+ if(innerWidth<640)$('#input').placeholder='Ask Genie anything…';
+ renderChats();refreshHeader();refreshLocationStatus();setAuthMode('login');
  if(state.email)$('#authEmail').value=state.email;
  if(state.token&&state.account){
   try{await ensureToken();await enterChat();return;}

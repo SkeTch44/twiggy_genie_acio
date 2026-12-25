@@ -107,7 +107,7 @@ def test_approval_expired_and_failed_transport_not_retried():
 
 def test_chat_api_uses_runtime_and_explicit_approval(monkeypatch):
     seen = []
-    async def chat(token, user, message, location=None):
+    async def chat(token, user, message, location=None, chat_id=None):
         seen.append(('chat', token, user, message))
         return {'reply': 'Review order', 'preview': PREVIEW}
     async def approve(token, user, cid, address_id=None):
@@ -303,8 +303,11 @@ def test_frontend_renders_stream_suggestions_as_gallery():
             / 'genie-web' / 'index.html').read_text()
     assert 'renderSuggestionGallery(out.suggestions,ask)' in html
     assert 'ke andar' in html  # Hinglish budget parsing
-    assert "['Something tasty under ₹300',()=>handleUserText(" \
-           "'Something tasty under ₹300')]" in html
+    # No predefined chat prompts/chips or last-message headings.
+    assert 'Something tasty under ₹300' not in html
+    assert 'Recent cravings' not in html
+    assert "threadTitle').textContent=text" not in html
+    assert 'data-delchat' in html
 
 
 def test_question_only_turns_never_mutate_cart():
@@ -333,14 +336,14 @@ def test_latest_order_after_ui_style_placement():
     assert latest['status'] in ('placed', 'preparing')
 
 
-def test_frontend_order_id_context_chips_and_protein_cards():
+def test_frontend_order_id_no_predefined_chips_and_protein_cards():
     from pathlib import Path
     html = (Path(__file__).resolve().parents[1]
             / 'genie-web' / 'index.html').read_text()
     assert 'Order ID: ${esc(orderId)}' in html
-    assert "['Track my order'" in html
-    assert "['Order again'" in html
-    assert "['Something else'" in html
+    assert 'Track my order' not in html  # no predefined chips
+    assert 'Order again' not in html
+    assert 'data-delchat' in html
     assert 'g protein</span>' in html
     assert 'Play with your budget' not in html
     assert 'Where should we deliver?' in html

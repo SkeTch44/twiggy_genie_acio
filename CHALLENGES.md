@@ -459,6 +459,31 @@ with mocked geolocation `distance-eta-cards.png`. CI fix still held.
 
 ---
 
+## 22. Forced taste profile, predefined chats, stale sweet context (25 Dec)
+
+**What happened:** a veg + no-peanut + no-dairy profile blocked every
+dessert, but the reply only said no safe sweet existed; "why" answered
+order status and "where is it available" resurrected Schezwan Fried Rice
+from stale context. The user also rejected forced taste creation at
+signup, predefined prompt chips/recent cravings, and last-message chat
+headings.
+
+**Fix:** signup is name/email/password only and fresh accounts are
+unrestricted; taste is optional saved state or per-order chat state
+("no dairy for this order", "ordering for someone else, veg"), enforced
+by the same guardrails and cleared after placement/chat deletion.
+Sweet search returns all five blocked desserts with exact reasons and
+the UI/runtime explain them deterministically; new categories clear old
+cards, and why/where/current-location resolve from latest intent.
+Predefined chips/showcase/recent prompts removed; sidebar has deletable
+chat history with neutral date/time labels, never message text.
+
+**Verified:** exact transcript sequence, fresh-signup dessert cards,
+per-order dairy block, chat delete, headless screenshots
+`clean-no-chips.png` and `sweet-blocked-explanation.png`. CI fix held.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

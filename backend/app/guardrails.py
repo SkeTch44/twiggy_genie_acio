@@ -27,7 +27,12 @@ def check_dish_for_user(profile, restaurant, dish):
         return False, 'Allergen information is unavailable.'
     bad = sorted(requested & set(recorded))
     if bad:
-        return False, f"{dish['name']} contains your allergen: {', '.join(bad)}."
+        reason = f"{dish['name']} contains your allergen: {', '.join(bad)}."
+        if not diet_allows(profile['diet'], dish):
+            detail = ('contains egg' if dish.get('veg_type') == 'egg'
+                      else f"does not match your {profile['diet']} diet")
+            reason += f" It also {detail}."
+        return False, reason
     if not diet_allows(profile['diet'], dish):
         return False, f"{dish['name']} does not match your {profile['diet']} diet."
     return True, ''

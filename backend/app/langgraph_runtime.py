@@ -114,6 +114,7 @@ class TurnResult:
         self.cart = None
         self.preview = None
         self.suggestions = []
+        self.blocked_matches = []
         self.usage = {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0}
         self.usage_available = False
 
@@ -158,9 +159,11 @@ class TurnResult:
                 if result.get('error') == 'guardrail_blocked' and result.get('message'):
                     self.blocked_reasons.append(result['message'])
             if ok and name == 'search_restaurants':
-                found = _suggestions_from_search(result)
-                if found:
-                    self.suggestions = found
+                # A new search replaces the previous gallery even when it
+                # finds nothing: stale cards from an older category must
+                # never answer a newer request.
+                self.suggestions = _suggestions_from_search(result)
+                self.blocked_matches = result.get('blocked_matches') or []
             if ok and name in ('add_to_cart', 'view_cart', 'preview_order'):
                 self.cart = {k: result[k] for k in ('restaurant_id', 'items', 'total', 'total_calories_kcal')}
             if ok and name == 'preview_order' and result['within_budget']:
@@ -212,7 +215,13 @@ class TurnResult:
                         if allergen.casefold() in context
                         or dish.casefold().split(' (')[0] in context
                         or any(w in context for w in
-                               dish.casefold().split() if len(w) > 3)]
+                               dish.casefold().split() if len(w) > 3)
+                        or (any(w in context for w in
+                                ('sweet', 'dessert', 'meetha', 'mithai'))
+                            and dish.casefold().split(' (')[0] in (
+                                'gulab jamun', 'rasmalai',
+                                'chocolate brownie', 'fruit custard',
+                                'peanut chikki'))]
             missing = [(dish, allergen) for dish, allergen in relevant
                        if allergen.casefold() not in lowered
                        or 'allergen' not in lowered]
@@ -231,6 +240,7 @@ class TurnResult:
                 # Cards belong to browsing turns; a preview gets the review
                 # card instead of a competing gallery.
                 'suggestions': [] if self.preview else self.suggestions,
+                'blocked_matches': self.blocked_matches,
                 'usage': self.usage if self.usage_available else None}
 
 
@@ -339,6 +349,84 @@ async def place_via_mcp(token, confirmation_id):
         return data
 
 
+_SWEET_WORDS = ('sweet', 'dessert', 'meetha', 'mithaas', 'mithai')
+_DESSERT_NAMES = ('gulab jamun', 'rasmalai', 'chocolate brownie',
+                  'fruit custard', 'peanut chikki')
+
+
+def _is_sweet_category(message=''):
+    text = (message or '').casefold()
+    return (any(re.search(rf'\b{w}\b', text) for w in _SWEET_WORDS)
+            and not any(name in text for name in _DESSERT_NAMES))
+
+
+def _budget_from_message(message=''):
+    text = (message or '').casefold()
+    match = (re.search(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*(\d{2,5})', text)
+             or re.search(r'(\d{2,5})\s*(?:ke andar|ke ander|tak|rupees?)\b', text))
+    return int(match.group(1)) if match else None
+
+
+def _blocked_sweet_reply(matches, profile, hinglish=False):
+    allergens = ', '.join(profile.get('allergens') or []) or 'your profile'
+    lines = []
+    for match in matches:
+        reason = match.get('reason') or ''
+        # Reason strings start with the variant name; the list heading
+        # already names the base dish, so keep only the explanation.
+        detail = re.sub(r'^[^.]+\bcontains your allergen:',
+                        'contains your allergen:', reason)
+        detail = re.sub(r'^[^.]+\bdoes not match', 'does not match', detail)
+        detail = re.sub(r'^[^.]+\bexceeds', 'exceeds', detail)
+        lines.append(f"- **{match.get('name')}** — {detail}")
+    if hinglish:
+        return ('Aapke profile me allergens hain: ' + allergens +
+                ', isliye menu ki saari sweets block ho rahi hain:\n' +
+                '\n'.join(lines) +
+                '\nAgar dairy aapke liye theek hai to taste profile update '
+                'kar dijiye, phir main sweet dikha dunga. Warna boliye to '
+                'koi light non-sweet option dikhata hoon.')
+    return ('Every sweet on the menu is blocked by your allergen profile ('
+            + allergens + '):\n' + '\n'.join(lines) +
+            '\nIf dairy is actually okay for you, update your taste profile '
+            'and I can show sweets. Otherwise, ask me for a light non-sweet '
+            'option and I will find one.')
+
+
+def _location_reply(profile, location, hinglish=False):
+    city = profile.get('city') or 'your city'
+    if location:
+        lat, lng = location
+        if hinglish:
+            return (f'Aapki current location browser se mili hai '
+                    f'({lat:.4f}, {lng:.4f}); profile city {city} hai. '
+                    'Distance main kisi named restaurant ke liye bata sakta hoon.')
+        return (f'Your current location is set from your browser '
+                f'({lat:.4f}, {lng:.4f}); your profile city is {city}. '
+                'I can give distance for a named restaurant.')
+    if _valid_profile_location(profile):
+        if hinglish:
+            return (f'Aapki saved location profile me hai '
+                    f"({profile['lat']:.4f}, {profile['lng']:.4f}); "
+                    f'profile city {city} hai.')
+        return (f"Your saved location is in your profile "
+                f"({profile['lat']:.4f}, {profile['lng']:.4f}); "
+                f'your profile city is {city}.')
+    if hinglish:
+        return (f'Mujhe aapki browser location nahi mili hai. Main abhi '
+                f'{city} city centre se distance estimate kar raha hoon. '
+                'Exact location ke liye “Use my location” tap kijiye.')
+    return (f'I do not have your browser location yet. I am estimating '
+            f'distances from the {city} city centre. Tap “Use my location” '
+            'for your exact current location.')
+
+
+def _valid_profile_location(profile):
+    lat, lng = profile.get('lat'), profile.get('lng')
+    return (isinstance(lat, (int, float)) and isinstance(lng, (int, float))
+            and -90 <= lat <= 90 and -180 <= lng <= 180)
+
+
 class GenieRuntime:
     def __init__(self, checkpointer=None, run_turn=run_langgraph_turn,
                  place=place_via_mcp, state=None):
@@ -352,7 +440,19 @@ class GenieRuntime:
     def lock(self, user_id):
         return self.locks[hash(user_id) % len(self.locks)]
 
-    async def chat(self, token, user_id, message, *, emit=None, location=None):
+    def delete_chat_context(self, user_id):
+        """Deleting a chat clears conversation context, not orders."""
+        self.session_state.pop(user_id, None)
+        checkpointer = self.checkpointer
+        delete = getattr(checkpointer, 'delete_thread', None)
+        if callable(delete):
+            try:
+                delete(str(user_id))
+            except Exception:
+                log.warning('Chat checkpointer delete failed')
+
+    async def chat(self, token, user_id, message, *, emit=None, location=None,
+                   chat_id=None):
         async with self.lock(user_id):
             await run_in_threadpool(self.state.clear, user_id)
             if self.checkpointer is None:
@@ -367,14 +467,138 @@ class GenieRuntime:
                 service.latest_order, {'id': user_id})
             profile = await run_in_threadpool(
                 service.store.user_for_token, token) or {'id': user_id}
+            # Taste is per-order when stated in chat ("no dairy for this
+            # order", "ordering for someone else, veg"); no forced profile.
+            parsed = service.parse_order_restrictions(
+                message, profile.get('order_restrictions'))
+            if parsed is not None:
+                await run_in_threadpool(
+                    service.store.set_order_restrictions,
+                    {'id': user_id}, parsed)
+                profile = await run_in_threadpool(
+                    service.store.user_for_token, token) or profile
             try:
                 cart = await run_in_threadpool(service.view_cart, profile)
             except Exception:
                 cart = None
             session = self.session_state.setdefault(user_id, {
                 'recent_turns': [], 'last_search': None, 'cart': None,
-                'language': None})
+                'language': None, 'last_category': None,
+                'blocked_sweets': []})
             language = detect_language(message)
+            hinglish = language == 'hinglish'
+            text = message.casefold().strip(' ?.!\n')
+
+            def finish(out):
+                session['language'] = language
+                session['recent_turns'] = (
+                    session.get('recent_turns', []) + [
+                        {'role': 'user', 'text': message[:300]},
+                        {'role': 'assistant',
+                         'text': (out.get('reply') or '')[:300]}])[-12:]
+                out['latency_ms'] = round(
+                    (time.monotonic() - start) * 1000)
+                if chat_id:
+                    try:
+                        existing = next(
+                            (c for c in service.store.list_chats(
+                                {'id': user_id}) if c['id'] == chat_id), None)
+                        messages = list((existing or {}).get('messages')
+                                        or [])
+                        messages += [
+                            {'role': 'user', 'text': message},
+                            {'role': 'assistant',
+                             'text': out.get('reply') or ''}]
+                        # Neutral label only — never the last message.
+                        title = (existing or {}).get('title') or time.strftime(
+                            'Chat · %d %b, %I:%M %p')
+                        service.store.save_chat(
+                            {'id': user_id}, chat_id, title, messages)
+                    except Exception:
+                        log.warning('Chat history save failed')
+                return out
+
+            def deterministic(reply, suggestions=None, blocked=None):
+                return finish({
+                    'reply': reply, 'trace': [], 'cart': cart,
+                    'preview': None, 'suggestions': suggestions or [],
+                    'blocked_matches': blocked or [], 'usage': None,
+                    'model_provider': 'deterministic'})
+
+            # Latest category/intent wins over stale search/order context.
+            # These are code-handled because the transcript failure was
+            # precisely the model resurrecting an old dish/order.
+            if re.search(r'\b(current location|my location|meri location|'
+                         r'mera location|where am i)\b', text):
+                return deterministic(
+                    _location_reply(profile, location, hinglish))
+            if text in ('why', 'kyun', 'kyu', 'kyon') and \
+                    session.get('blocked_sweets'):
+                return deterministic(_blocked_sweet_reply(
+                    session['blocked_sweets'], profile, hinglish),
+                    blocked=session['blocked_sweets'])
+            if re.search(r'\b(where is it available|where.*available|'
+                         r'kahan milega|kaha milega|kahan available)\b', text):
+                if session.get('blocked_sweets'):
+                    return deterministic(
+                        ('Sweet kahin bhi aapke liye safely available nahi '
+                         'hai, kyunki:\n' if hinglish else
+                         'No sweet is safely available for you anywhere '
+                         'on the menu, because:\n') +
+                        '\n'.join(
+                            f"- **{m['name']}** — {m['reason']}"
+                            for m in session['blocked_sweets']),
+                        blocked=session['blocked_sweets'])
+                last = session.get('last_search') or {}
+                places = []
+                for dish in last.get('suggestions') or []:
+                    place = (f"{dish.get('name')} at "
+                             f"{dish.get('restaurant_name')}, "
+                             f"{dish.get('city') or profile.get('city')}")
+                    if place not in places:
+                        places.append(place)
+                if places:
+                    return deterministic(
+                        ('Yeh yahan available hai:\n' if hinglish else
+                         'It is available here:\n') +
+                        '\n'.join(f'- {place}' for place in places))
+            if _is_sweet_category(message):
+                result = await run_in_threadpool(
+                    service.search_restaurants, profile, 'sweet', None,
+                    False, _budget_from_message(message), None,
+                    profile.get('city'), 30, None,
+                    location[0] if location else None,
+                    location[1] if location else None)
+                suggestions = _suggestions_from_search(result)
+                blocked = result.get('blocked_matches') or []
+                session['last_category'] = 'sweet'
+                if suggestions:
+                    session['blocked_sweets'] = []
+                    session['last_search'] = {
+                        'query': message, 'suggestions': suggestions}
+                    return deterministic(
+                        ('Yeh meetha options aapke liye safe hain — '
+                         'cards me dekhiye.' if hinglish else
+                         'Here are sweet options that are safe for you — '
+                         'tap a card to order.'),
+                        suggestions=suggestions, blocked=blocked)
+                session['last_search'] = None
+                session['blocked_sweets'] = blocked
+                if blocked:
+                    return deterministic(
+                        _blocked_sweet_reply(blocked, profile, hinglish),
+                        blocked=blocked)
+                nearest = result.get('nearest_dessert')
+                if nearest:
+                    return deterministic(
+                        (f"Is budget me koi meetha nahi hai. Sabse paas "
+                         f"wala meetha {nearest['name']} hai, "
+                         f"₹{nearest['price']} me." if hinglish else
+                         f"No sweet fits that budget. The closest sweet is "
+                         f"{nearest['name']} at ₹{nearest['price']}."))
+                return deterministic(
+                    'Yahan koi meetha available nahi hai.' if hinglish
+                    else 'No sweet is available near you right now.')
             # Structured context every turn, on top of LangGraph history:
             # references like "isko", "ye restaurant", "upper order" and
             # "order id" resolve from this state, not model guessing.
@@ -386,11 +610,20 @@ class GenieRuntime:
                              'previous': session.get('language')},
                 'recent_turns': session.get('recent_turns', [])[-6:],
                 'last_search': session.get('last_search'),
+                'last_category': session.get('last_category'),
+                'blocked_sweets': session.get('blocked_sweets'),
                 'cart': cart or session.get('cart'),
                 'last_placed_order': latest.get('order'),
                 'receipt': receipt,
-                'location': ('current_location' if location else
-                             'profile_or_city_centre'),
+                'location': {
+                    'source': ('browser_current_location' if location else
+                               'saved_profile_location'
+                               if _valid_profile_location(profile)
+                               else 'city_centre_estimate'),
+                    'city': profile.get('city'),
+                    'lat': location[0] if location else profile.get('lat'),
+                    'lng': location[1] if location else profile.get('lng'),
+                },
             }
             import inspect as _inspect
             _params = _inspect.signature(self.run_turn).parameters
@@ -401,15 +634,22 @@ class GenieRuntime:
             out = await asyncio.wait_for(
                 self.run_turn(token, user_id, self.checkpointer, message,
                               emit=emit, memory=memory, **_extra), 60)
-            session['language'] = language
-            session['recent_turns'] = (
-                session.get('recent_turns', []) + [
-                    {'role': 'user', 'text': message[:300]},
-                    {'role': 'assistant',
-                     'text': (out.get('reply') or '')[:300]}])[-12:]
+            category = next((word for word in (
+                'sweet', 'dessert', 'meetha', 'tasty', 'protein', 'jain',
+                'light', 'calorie') if word in text), None)
+            if category:
+                session['last_category'] = category
+                if not out.get('suggestions'):
+                    # New category, no results: old cards are dead context.
+                    session['last_search'] = None
+                if category not in ('sweet', 'dessert', 'meetha'):
+                    session['blocked_sweets'] = []
             if out.get('suggestions'):
                 session['last_search'] = {
                     'query': message, 'suggestions': out['suggestions']}
+            if out.get('blocked_matches') and category in (
+                    'sweet', 'dessert', 'meetha'):
+                session['blocked_sweets'] = out['blocked_matches']
             if out.get('cart') is not None:
                 session['cart'] = out['cart']
             elif cart is not None:
@@ -417,8 +657,7 @@ class GenieRuntime:
             preview = out.get('preview')
             if preview:
                 await run_in_threadpool(self.state.arm, user_id, preview, expiry)
-            out['latency_ms'] = round((time.monotonic() - start) * 1000)
-            return out
+            return finish(out)
 
     async def approve(self, token, user_id, confirmation_id,
                       address_id=None):

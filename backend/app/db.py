@@ -77,6 +77,16 @@ genie_memory = Table('genie_memory', metadata,
     Column('user_id', ForeignKey('users.id'), primary_key=True),
     Column('receipt', JSON, nullable=False))
 
+# Deletable chat history shown in the sidebar. Messages are display
+# history; deleting a row also clears the runtime context for the user.
+chat_sessions = Table('chat_sessions', metadata,
+    Column('id', String, primary_key=True),
+    Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
+    Column('title', String, nullable=False, default='New chat'),
+    Column('messages', JSON, nullable=False),
+    Column('created_at', Float, nullable=False),
+    Column('updated_at', Float, nullable=False))
+
 
 def make_engine(url=None):
     url = url or os.environ.get('DATABASE_URL') or 'sqlite:///' + str(Path(__file__).resolve().parents[2] / 'twiggy.db')

@@ -16,10 +16,13 @@ def normalize_allergen(value):
 
 class Profile(BaseModel):
     name: str = Field(default='', max_length=80)
-    diet: Literal['veg', 'jain', 'eggetarian', 'nonveg']
+    # No forced taste profile: a fresh account is unrestricted
+    # ('nonveg' diet = everything allowed, no allergens, no budget cap).
+    # Taste is optional and can be stated per order in chat instead.
+    diet: Literal['veg', 'jain', 'eggetarian', 'nonveg'] = 'nonveg'
     allergens: list[str] = Field(default_factory=list, max_length=30)
     city: str = 'Delhi'
-    budget: int = Field(default=500, ge=0, le=1_000_000, strict=True)
+    budget: int = Field(default=1_000_000, ge=0, le=1_000_000, strict=True)
     address: str = Field(default='', max_length=500)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)

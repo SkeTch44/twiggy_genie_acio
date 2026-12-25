@@ -30,6 +30,60 @@ def _base_name(name):
     return name.split(' (')[0]
 
 
+_ALLERGEN_WORDS = {
+    'peanut': 'peanut', 'peanuts': 'peanut', 'groundnut': 'peanut',
+    'dairy': 'dairy', 'milk': 'dairy', 'egg': 'egg', 'eggs': 'egg',
+    'soy': 'soy', 'soya': 'soy', 'gluten': 'gluten', 'wheat': 'gluten',
+    'shellfish': 'shellfish', 'tree nut': 'tree_nut',
+    'tree nuts': 'tree_nut'}
+
+
+def parse_order_restrictions(message, current=None):
+    """Per-order taste stated in chat, e.g. 'no dairy for this order' or
+    'ordering for someone else, veg'. Returns None when the message says
+    nothing about restrictions, {} to clear, else the effective dict.
+
+    Ordering for someone else replaces the saved taste for this order;
+    a plain 'no X' adds to whatever is already in force.
+    """
+    text = (message or '').casefold()
+    if re.search(r'\b(no restrictions|clear restrictions|remove restrictions|'
+                 r'sab chalega|koi restriction nahi)\b', text):
+        return {}
+    someone_else = bool(re.search(
+        r'\b(someone else|for my friend|for a friend|for him|for her|'
+        r'dusre ke liye|doosre ke liye|dost ke liye)\b', text))
+    diet = None
+    if re.search(r'\bjain\b', text):
+        diet = 'jain'
+    elif re.search(r'\b(eggetarian|egg ok|eggs ok)\b', text):
+        diet = 'eggetarian'
+    elif re.search(r'\b(veg|vegetarian|shakahari)\b', text) and (
+            someone_else or re.search(
+                r'\b(veg|vegetarian|shakahari)\s+(only|hai|khana|food|'
+                r'for this order|please)\b', text)
+            or re.search(r'\bonly veg\b', text)):
+        diet = 'veg'
+    elif re.search(r'\b(non-?veg|non vegetarian)\b', text) and someone_else:
+        diet = 'nonveg'
+    allergens = set()
+    for word, allergen in _ALLERGEN_WORDS.items():
+        if re.search(rf'\b(no|without|bina|allergic to|allergy to|'
+                     rf'avoid)\s+(?:\w+\s+){{0,2}}{re.escape(word)}\b', text):
+            allergens.add(allergen)
+    if diet is None and not allergens and not someone_else:
+        return None
+    if someone_else:
+        base = {'diet': diet or 'nonveg', 'allergens': sorted(allergens)}
+    else:
+        base = {'diet': diet or (current or {}).get('diet'),
+                'allergens': sorted(
+                    set((current or {}).get('allergens') or []) | allergens)}
+        if base['diet'] is None:
+            base.pop('diet')
+    return base
+
+
 class Store:
     def __init__(self, url=None):
         self.engine = db.make_engine(url)
@@ -64,7 +118,72 @@ class Store:
             return None
         profile = dict(row.profile)
         profile['_budget_override'] = bool(row.budget_override_until and row.budget_override_until > time.time())
+        # Per-order restrictions stated in chat override the optional
+        # saved taste until the order is placed or the chat is deleted.
+        restrictions = profile.get('_order_restrictions') or {}
+        if restrictions:
+            if restrictions.get('diet'):
+                profile['diet'] = restrictions['diet']
+            if restrictions.get('allergens') is not None:
+                profile['allergens'] = restrictions['allergens']
+        profile['order_restrictions'] = restrictions
         return profile
+
+    def set_order_restrictions(self, user, restrictions):
+        with self.engine.begin() as conn:
+            row = conn.execute(select(db.users.c.profile).where(
+                db.users.c.id == user['id'])).mappings().one()
+            profile = dict(row['profile'])
+            if restrictions:
+                profile['_order_restrictions'] = restrictions
+            else:
+                profile.pop('_order_restrictions', None)
+            conn.execute(db.users.update().where(
+                db.users.c.id == user['id']).values(profile=profile))
+        return restrictions or {}
+
+    # ---------- deletable chat history ----------
+    def list_chats(self, user):
+        with self.engine.connect() as conn:
+            return [{k: row[k] for k in
+                     ('id', 'title', 'messages', 'created_at', 'updated_at')}
+                    for row in conn.execute(
+                        select(db.chat_sessions).where(
+                            db.chat_sessions.c.user_id == user['id'])
+                        .order_by(db.chat_sessions.c.updated_at.desc())
+                    ).mappings()]
+
+    def save_chat(self, user, chat_id, title, messages):
+        now = time.time()
+        messages = [m for m in (messages or [])
+                    if isinstance(m, dict) and m.get('role') in
+                    ('user', 'assistant') and isinstance(m.get('text'), str)
+                    ][-100:]
+        title = (title or 'New chat').strip()[:80] or 'New chat'
+        with self.engine.begin() as conn:
+            existing = conn.execute(select(db.chat_sessions).where(
+                db.chat_sessions.c.id == chat_id,
+                db.chat_sessions.c.user_id == user['id'])
+            ).mappings().one_or_none()
+            if existing:
+                conn.execute(db.chat_sessions.update().where(
+                    db.chat_sessions.c.id == chat_id).values(
+                    title=title, messages=messages, updated_at=now))
+                created = existing['created_at']
+            else:
+                conn.execute(db.chat_sessions.insert().values(
+                    id=chat_id, user_id=user['id'], title=title,
+                    messages=messages, created_at=now, updated_at=now))
+                created = now
+        return {'id': chat_id, 'title': title, 'messages': messages,
+                'created_at': created, 'updated_at': now}
+
+    def delete_chat(self, user, chat_id):
+        with self.engine.begin() as conn:
+            result = conn.execute(delete(db.chat_sessions).where(
+                db.chat_sessions.c.id == chat_id,
+                db.chat_sessions.c.user_id == user['id']))
+        return result.rowcount > 0
 
     @contextmanager
     def transaction(self, user):
@@ -77,6 +196,8 @@ class Store:
 
     def update_profile(self, user, profile):
         merged = {**Profile.model_validate(profile).model_dump(), 'id': user['id']}
+        if user.get('order_restrictions'):
+            merged['_order_restrictions'] = user['order_restrictions']
         with self.engine.begin() as conn:
             conn.execute(db.users.update().where(db.users.c.id == user['id']).values(profile=merged))
         return merged
@@ -363,9 +484,36 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
         result['nearest_dessert'] = nearest_dessert
     blocked_query = q or (cuisine or '').strip().casefold()
     if blocked_query and blocked and not exact_restaurant:
-        blocked_pool = {i: (d, r) for i, (d, r, _reason) in blocked.items()
-                        if not sweet or _base_name(d['name']) in DESSERT_BASES}
-        ranked = retrieval.keyword_rank(blocked_query, blocked_pool)
+        if sweet:
+            # A sweet request needs the whole category explained when the
+            # profile blocks it (e.g. dairy + peanut blocks all five
+            # desserts), not an unexplained empty result or a savoury
+            # substitute. One representative per dessert base, preferring
+            # the safety reason over a mere price-cap reason.
+            matches = []
+            eligible_bases = {_base_name(d['name'])
+                              for d, _r in candidates.values()}
+            for base in ('Gulab Jamun', 'Rasmalai', 'Chocolate Brownie',
+                         'Fruit Custard', 'Peanut Chikki'):
+                if base in eligible_bases:
+                    continue
+                entries = [(i, d, r, reason)
+                           for i, (d, r, reason) in blocked.items()
+                           if _base_name(d['name']) == base]
+                if not entries:
+                    continue
+                entries.sort(key=lambda e: (
+                    'allergen' not in e[3], 'diet' not in e[3]
+                    and 'egg' not in e[3], e[1]['price'], e[0]))
+                i, d, r, reason = entries[0]
+                matches.append({'dish_id': i, 'name': base,
+                                'restaurant': r['name'], 'reason': reason})
+            if matches:
+                result['blocked_matches'] = matches
+            return result
+        ranked = retrieval.keyword_rank(
+            blocked_query,
+            {i: (d, r) for i, (d, r, _reason) in blocked.items()})
         seen, matches = set(), []
         for i in ranked:
             d, r, reason = blocked[i]
@@ -560,7 +708,9 @@ def place_order(user, confirmation_id, address_id=None,
                   'delivery_address': address}
         response = _order_response(placed, 'placed', user)
         response.pop('items', None)  # place_order contract has no items
-        return response
+    # Per-order taste ends with the order it was stated for.
+    store.set_order_restrictions(user, {})
+    return response
 
 
 def _status(order):

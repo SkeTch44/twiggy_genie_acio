@@ -85,7 +85,7 @@ def parse_frames(text):
 
 def test_authenticated_sse_event_order(monkeypatch):
     token, uid = user()
-    async def chat(token_arg, uid_arg, msg, *, emit, location=None):
+    async def chat(token_arg, uid_arg, msg, *, emit, location=None, chat_id=None):
         assert (token_arg, uid_arg, msg) == (token, uid, 'cart')
         await emit('tool', {'tool':'view_cart','stage':'call'})
         await emit('tool', {'tool':'view_cart','stage':'result','ok':True})

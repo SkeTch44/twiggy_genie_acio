@@ -46,11 +46,14 @@ class LoginIn(BaseModel):
 
 class SignupIn(LoginIn):
     password: str = Field(min_length=10, max_length=128)
-    profile: Profile
+    # Name/email/password only. Taste is optional, never a signup step:
+    # fresh accounts are unrestricted until the user states otherwise.
+    profile: Profile = Profile()
 
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    chat_id: str | None = Field(default=None, max_length=128)
     # Optional browser geolocation; distance/ETA origin for this turn.
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
@@ -166,6 +169,55 @@ def profile(authorization: str | None = Header(None)):
     return _auth(authorization)
 
 
+class RestrictionsIn(BaseModel):
+    diet: Literal['veg', 'jain', 'eggetarian', 'nonveg'] | None = None
+    allergens: list[str] = Field(default_factory=list, max_length=30)
+
+
+@app.put('/api/order-restrictions')
+def order_restrictions(body: RestrictionsIn,
+                       authorization: str | None = Header(None)):
+    """Per-order taste stated in chat; clears after placement/delete."""
+    user = _auth(authorization)
+    restrictions = {}
+    if body.diet:
+        restrictions['diet'] = body.diet
+    if body.allergens or body.diet:
+        from .profiles import normalize_allergen
+        restrictions['allergens'] = sorted(
+            {normalize_allergen(a) for a in body.allergens})
+    return {'order_restrictions': service.store.set_order_restrictions(
+        user, restrictions)}
+
+
+class ChatSaveIn(BaseModel):
+    title: str = Field(default='New chat', max_length=80)
+    messages: list[dict] = Field(default_factory=list, max_length=100)
+
+
+@app.get('/api/chats')
+def list_chats(authorization: str | None = Header(None)):
+    return {'chats': service.store.list_chats(_auth(authorization))}
+
+
+@app.put('/api/chats/{chat_id}')
+def save_chat(chat_id: str, body: ChatSaveIn,
+              authorization: str | None = Header(None)):
+    if not chat_id.replace('-', '').replace('_', '').isalnum():
+        raise HTTPException(422, 'invalid chat id')
+    return service.store.save_chat(
+        _auth(authorization), chat_id, body.title, body.messages)
+
+
+@app.delete('/api/chats/{chat_id}')
+def delete_chat(chat_id: str, authorization: str | None = Header(None)):
+    user = _auth(authorization)
+    deleted = service.store.delete_chat(user, chat_id)
+    langgraph_runtime.runtime.delete_chat_context(user['id'])
+    service.store.set_order_restrictions(user, {})
+    return {'deleted': deleted}
+
+
 @app.get("/api/restaurants")
 def restaurants(authorization: str | None = Header(None), query: str = "",
                 cuisine: str | None = None, veg_only: bool = False,
@@ -264,7 +316,7 @@ def _agent_error(exc):
 async def genie_chat(body: ChatIn, authorization: str | None = Header(None)):
     user = _auth(authorization)
     try:
-        return await langgraph_runtime.runtime.chat(authorization[7:].strip(), user['id'], body.message, location=(body.lat, body.lng) if body.lat is not None else None)
+        return await langgraph_runtime.runtime.chat(authorization[7:].strip(), user['id'], body.message, location=(body.lat, body.lng) if body.lat is not None else None, chat_id=body.chat_id)
     except ImportError:
         raise HTTPException(503, "LangGraph dependencies are unavailable") from None
     except TimeoutError:
@@ -290,7 +342,7 @@ async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(Non
             # Perceived latency: human status before any LLM/tool work.
             await emit('status', {'message': 'Looking for tasty options near you…'})
             try:
-                out = await langgraph_runtime.runtime.chat(token, user['id'], body.message, emit=emit, location=(body.lat, body.lng) if body.lat is not None else None)
+                out = await langgraph_runtime.runtime.chat(token, user['id'], body.message, emit=emit, location=(body.lat, body.lng) if body.lat is not None else None, chat_id=body.chat_id)
                 await emit('final', out)
             except Exception as exc:
                 detail, message = _agent_error(exc)
