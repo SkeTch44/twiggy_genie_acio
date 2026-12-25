@@ -699,16 +699,67 @@ function compareTable(dishes){
  return `<div class="compare-wrap"><table class="compare"><thead><tr><th>Dish</th><th>Price</th><th>Calories</th><th>Protein</th><th>Rating</th><th>Distance · time</th><th>Fits you</th><th></th></tr></thead>
   <tbody>${dishes.map(row).join('')}</tbody></table></div>`;
 }
+const CATALOG_BASES=['Aloo Paratha','Bhel Puri','Butter Chicken','Chettinad Chicken','Chicken Kathi Roll','Chilli Paneer','Chocolate Brownie','Chole Bhature','Crab Masala','Dabeli','Dal Makhani','Egg Biryani','Egg Fried Rice','Fish Fry','Fruit Custard','Grilled Chicken Bowl','Gulab Jamun','Hyderabadi Chicken Biryani','Idli Sambar','Jeera Rice','Kadai Paneer','Kung Pao Chicken','Lemon Rice','Masala Dosa','Medu Vada','Millet Khichdi','Mutton Biryani','Mysore Masala Dosa','Paneer Biryani','Paneer Butter Masala','Paneer Tikka Salad','Pani Puri','Pav Bhaji','Peanut Chikki','Prawn Curry','Quinoa Salad','Rasmalai','Rava Upma','Rogan Josh','Schezwan Fried Rice','Sprouts Chaat','Vada Pav','Veg Dum Biryani','Veg Hakka Noodles','Veg Manchurian','Veg Thali'];
+function specificAsk(text){
+ // Named dish ("panner pista sweet", pizza) vs generic category:
+ // unavailable dishes get an honest answer + closest, never a repeat
+ // of the generic gallery as if it were that dish.
+ let raw=text.toLowerCase().replace(/[^a-z0-9₹ ]+/g,' ')
+  .replace(/\b(?:under|below|within|₹|rs)\s*₹?\s*\d{2,5}\b/g,' ')
+  .replace(/\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?)\b/g,' ')
+  .replace(/\bpanner\b|\bpaner\b/g,'paneer').replace(/\bpistachio\b/g,'pista')
+  .replace(/\bpiza\b/g,'pizza').replace(/\bbiriyani\b/g,'biryani')
+  .replace(/\s+/g,' ').trim();
+ if(!raw||/^(what|who|how|why|when|order|add|place|book|reorder)\b/.test(raw))return null;
+ const intent=/\b(have|available|milega|milta|chahiye|want|wanna|eat|khana hai|hai kya|get me|give me)\b/.test(raw);
+ let cand=raw
+  .replace(/^(?:does|do|did|is|are|can|could|will|would)\s+(?:i|you|we|u|it)?\s*(?:have|get|order)?\s*/,'')
+  .replace(/^(?:where\s+is|where\s+can\s+i\s+get)\s+/,'')
+  .replace(/^(?:i|we)\s+(?:want|wanna|would like)\s+(?:to\s+)?(?:eat|have|order)?\s*/,'')
+  .replace(/^(?:mujhe|merko|mujko)\s+/,'')
+  .replace(/^(?:eat|have|get me|give me|show me|find me)\s+/,'')
+  .replace(/\s+(?:available|hai kya|milega(?:\s+kya)?|milta hai|chahiye|khana hai|please|near me|nearby)$/,'')
+  .trim();
+ const generic=new Set('sweet dessert meetha mithaas mithai tasty yummy popular best protein jain light healthy chinese spicy breakfast food khana something kuch accha nice veg vegetarian nonveg egg eggetarian calorie calories kcal low high more less under below within budget rupees rs near nearby'.split(' '));
+ const nonDish=new Set('order orders id track tracking cart address location restaurant resturant price cost payment delivery time status why where who when how what which cancel refund coupon offer discount compare these this that it first second third cheaper options option show menu list else hello hi hey thanks thank you ok okay yes no again repeat same previous last checkout preview review confirm'.split(' '));
+ const tokens=cand.split(' ').filter(Boolean);
+ if(!tokens.length||tokens.some(t=>nonDish.has(t)))return null;
+ const content=tokens.filter(t=>!generic.has(t));
+ if(!content.length)return null;
+ const bases=[...CATALOG_BASES].sort((a,b)=>b.length-a.length);
+ for(const base of bases)if(cand.includes(base.toLowerCase()))
+  return {available:true,requested:base,canonical:base,query:base};
+ for(const base of bases){const words=base.toLowerCase().split(' ');
+  if(content.every(t=>words.includes(t))&&(content.length>=2||intent))
+   return {available:true,requested:base,canonical:base,query:content.join(' ')};}
+ const vocab=new Set(bases.flatMap(b=>b.toLowerCase().split(' ')));
+ const unknown=content.filter(t=>!vocab.has(t));
+ if(!unknown.length&&!intent&&content.length<2)return null;
+ if(unknown.length&&!intent&&content.length===1
+  &&!['pizza','burger','pasta','sandwich','sushi','momos','tacos','ramen','steak','salmon'].includes(content[0]))return null;
+ const requested=cand.charAt(0).toUpperCase()+cand.slice(1);
+ if(/\b(sweet|dessert|meetha|mithaas|mithai)\b/.test(cand)||tokens.includes('pista'))
+  return {available:false,requested,closestQuery:'sweet',closestLabel:'closest sweets',
+   preferred:['Rasmalai','Gulab Jamun','Fruit Custard','Chocolate Brownie','Peanut Chikki']};
+ let best=null,bestScore=0;
+ for(const base of bases){const score=content.filter(t=>base.toLowerCase().split(' ').includes(t)).length;
+  if(score>bestScore){bestScore=score;best=base;}}
+ if(best)return {available:false,requested,closestQuery:best,closestLabel:'closest options',preferred:[best]};
+ return {available:false,requested,closestQuery:'tasty',closestLabel:'closest tasty options',
+  preferred:['Pav Bhaji','Chole Bhature','Veg Manchurian','Veg Hakka Noodles','Paneer Butter Masala']};
+}
 function parseAsk(text){
  const t=text.toLowerCase();
+ const specific=specificAsk(text);
  const budget=(t.match(/(?:budget(?: of)?|₹|rs\.?)\s*(\d{2,5})(?!\d)/)||t.match(/(?:under|below|within)\s+₹?\s*(\d{2,5})(?!\d)(?!\s*(?:kcal|calories|calorie|cal)\b)/)||t.match(/(\d{2,5})\s*(?:ke andar|ke ander|tak|mein|me|rupees?|rs\.?)\b/)||[])[1];
  const kcal=(t.match(/(\d{2,4})\s*(?:kcal|calories|calorie|cal)\b/)||[])[1];
  const known=['paneer butter masala','pav bhaji','chole bhature','dal makhani','veg thali','hakka noodles','aloo paratha','millet khichdi','paneer tikka salad','quinoa salad','biryani','paneer','dosa','salad','dal','chole','paratha','brownie','roll','thali','noodles','khichdi','chaat','idli','vada','manchurian','rasmalai','gulab jamun','pani puri','bhel puri','jeera rice'];
  const dish=known.find(k=>t.includes(k));
  const protein=/protein/.test(t),jain=/jain/.test(t);
  const sweet=/\b(sweet|dessert|meetha|mithaas|mithai)\b/.test(t);
- return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,
-  light:/light/.test(t),query:dish||(sweet?'sweet':protein?'protein':jain?'jain':/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':'')};
+ return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,specific,
+  light:/light/.test(t),query:specific?(specific.available?specific.query:specific.closestQuery).toLowerCase()
+   :dish||(sweet?'sweet':protein?'protein':jain?'jain':/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':'')};
 }
 function renderSuggestionGallery(dishes,ask={}){
  state.lastSuggestions=dishes;
@@ -733,7 +784,8 @@ async function suggestFor(text){
  let unavailable=false;
  const DESSERTS=['gulab jamun','rasmalai','chocolate brownie','fruit custard','peanut chikki'];
  if(ask.sweet)dishes=dishes.filter(d=>DESSERTS.includes(d.name.split(' (')[0].toLowerCase()));
- if(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&ask.query!=='tasty'){const m=dishes.filter(d=>d.name.toLowerCase().includes(ask.query));
+ if(ask.specific?.available)dishes=dishes.filter(d=>d.name.split(' (')[0].toLowerCase()===ask.specific.canonical.toLowerCase());
+ if(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&ask.query!=='tasty'&&!ask.specific){const m=dishes.filter(d=>d.name.toLowerCase().includes(ask.query));
   if(m.length)dishes=m;else unavailable=true;}
  if(ask.budget)dishes=dishes.filter(d=>d.price<=ask.budget);
  if(ask.kcal)dishes=dishes.filter(d=>d.calories_kcal<=ask.kcal);
@@ -742,6 +794,11 @@ async function suggestFor(text){
  else if(ask.jain&&ask.light)dishes.sort((a,b)=>(a.calories_kcal||9999)-(b.calories_kcal||9999));
  else dishes.sort((a,b)=>((b.rating||0)-(a.rating||0))||a.price-b.price);
  let note='';
+ if(ask.specific?.available&&!dishes.length){
+  state.lastSuggestions=[];clearStatus();
+  const reasons=(search.blocked_matches||[]).map(m=>`- **${m.name}** — ${m.reason}`).join('\n');
+  addMsg('genie',`${ask.specific.canonical} is on the menu, but it is not safe/available for you right now.${reasons?'\n'+reasons:''}`);
+  return;}
  if(ask.sweet&&!dishes.length){
   // Explain the whole blocked category; never substitute savoury food
   // or resurrect cards from the previous search.
@@ -749,12 +806,14 @@ async function suggestFor(text){
   state.blockedSweets=search.blocked_matches||[];
   clearStatus();
   const hing=isHinglish(text.toLowerCase());
-  if(state.blockedSweets.length)addMsg('genie',blockedSweetText(state.blockedSweets,hing));
-  else if(search.nearest_dessert)addMsg('genie',hing
+  const prefix=ask.specific&&!ask.specific.available
+   ?`${ask.specific.requested} is not on the menu here.\n`:'';
+  if(state.blockedSweets.length)addMsg('genie',prefix+blockedSweetText(state.blockedSweets,hing));
+  else if(search.nearest_dessert)addMsg('genie',prefix+(hing
    ?`Is budget me koi meetha nahi mil raha. Sabse paas wala meetha ${search.nearest_dessert.name} hai, ${money(search.nearest_dessert.price)} me.`
-   :`No sweet fits that budget near you. The closest sweet is ${search.nearest_dessert.name} at ${money(search.nearest_dessert.price)}.`);
-  else addMsg('genie',hing?'Yahan koi meetha available nahi hai.'
-   :'No sweet is available near you right now.');
+   :`No sweet fits that budget near you. The closest sweet is ${search.nearest_dessert.name} at ${money(search.nearest_dessert.price)}.`));
+  else addMsg('genie',prefix+(hing?'Yahan koi meetha available nahi hai.'
+   :'No sweet is available near you right now.'));
   return;}
  if(unavailable||(!dishes.length&&ask.query)){
   dishes=(await fetchDishes({query:'tasty',limit:30,maxPrice:ask.budget}))
@@ -764,14 +823,27 @@ async function suggestFor(text){
   else dishes.sort((a,b)=>((b.rating||0)-(a.rating||0))||a.price-b.price);
   dishes=dishes.slice(0,3);
   note='I couldn’t find that near you on Twiggy yet — closest tasty things I found: ';}
- const seenB=new Set();dishes=dishes.filter(d=>{const base=d.name.split(' (')[0].toLowerCase();const k=(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&ask.query!=='tasty')?base+'|'+d.restaurant_name:base;if(seenB.has(k))return false;seenB.add(k);return true;});
+ if(ask.specific&&!ask.specific.available){const rank=new Map(ask.specific.preferred.map((n,i)=>[n,i]));
+  dishes.sort((a,b)=>(rank.get(a.name.split(' (')[0])??99)-(rank.get(b.name.split(' (')[0])??99));}
+ const seenB=new Set();dishes=dishes.filter(d=>{const base=d.name.split(' (')[0].toLowerCase();const k=(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&ask.query!=='tasty'&&!ask.specific)?base+'|'+d.restaurant_name:base;if(seenB.has(k))return false;seenB.add(k);return true;});
  dishes=dishes.slice(0,6);clearStatus();
- if(!dishes.length){addMsg('genie','Nothing fits that exactly near you right now. Try a little more budget, or tell me another dish.');return;}
+ if(!dishes.length){addMsg('genie',ask.specific&&!ask.specific.available
+  ?`${ask.specific.requested} is not on the menu here, and no closest option is safe/available for you right now.`
+  :'Nothing fits that exactly near you right now. Try a little more budget, or tell me another dish.');return;}
  if(note)addMsg('genie',note);
- const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
- if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push(Math.max(...dishes.map(d=>d.protein_g||0))>=15?'high in protein':'most protein available for your taste');
- if(ask.jain)bits.push('Jain friendly');if(ask.sweet)bits.push('sweet');
- addMsg('genie',`Found ${dishes.length} tasty ${dishes.length===1?'option':'options'}${bits.length?' '+bits.join(', '):''} — all safe for you. Tap Order it, or just say “order it”.`);
+ if(ask.specific&&!ask.specific.available){
+  const desc={'Rasmalai':'milky, nutty','Gulab Jamun':'soft, syrupy','Fruit Custard':'creamy, fruity','Chocolate Brownie':'chocolatey','Peanut Chikki':'crunchy, nutty'};
+  const named=[...new Set(dishes.map(d=>d.name.split(' (')[0]))].slice(0,3)
+   .map(n=>desc[n]?`**${n}** (${desc[n]})`:`**${n}**`).join(', ');
+  addMsg('genie',`${ask.specific.requested} is not on the menu here. Closest available: ${named}. The cards below are the ${ask.specific.closestLabel}, not ${ask.specific.requested}.`);
+ }else if(ask.specific?.available){
+  addMsg('genie',`Yes — ${ask.specific.canonical} is available. Here are options:`);
+ }else{
+  const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
+  if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push(Math.max(...dishes.map(d=>d.protein_g||0))>=15?'high in protein':'most protein available for your taste');
+  if(ask.jain)bits.push('Jain friendly');if(ask.sweet)bits.push('sweet');
+  addMsg('genie',`Found ${dishes.length} tasty ${dishes.length===1?'option':'options'}${bits.length?' '+bits.join(', '):''} — all safe for you. Tap Order it, or just say “order it”.`);
+ }
  renderSuggestionGallery(dishes,ask);
 }
 async function streamChat(message){

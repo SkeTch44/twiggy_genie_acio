@@ -537,6 +537,99 @@ class GenieRuntime:
                 return deterministic(_blocked_sweet_reply(
                     session['blocked_sweets'], profile, hinglish),
                     blocked=session['blocked_sweets'])
+            # Specific named dish ("panner pista sweet", pizza): answer
+            # availability honestly before category/stale-context flows
+            # repeat a generic gallery as if it were that dish.
+            availability = service.dish_availability(message)
+            if availability:
+                query = (availability['query'] if availability['available']
+                         else availability['closest_query'])
+                result = await run_in_threadpool(
+                    service.search_restaurants, profile, query, None,
+                    False, _budget_from_message(message), None,
+                    profile.get('city'), 30, None,
+                    location[0] if location else None,
+                    location[1] if location else None)
+                suggestions = _suggestions_from_search(result)
+                blocked = result.get('blocked_matches') or []
+                if availability['available']:
+                    canonical = availability['canonical'].casefold()
+                    exact = [s for s in suggestions
+                             if (s.get('name') or '').split(' (')[0]
+                             .casefold() == canonical]
+                    if exact:
+                        suggestions = exact
+                    session['last_category'] = None
+                    session['blocked_sweets'] = []
+                    if suggestions:
+                        session['last_search'] = {
+                            'query': message, 'suggestions': suggestions}
+                        return deterministic(
+                            (f"Haan, {availability['canonical']} menu me "
+                             'available hai — cards me dekhiye.'
+                             if hinglish else
+                             f"Yes — {availability['canonical']} is "
+                             'available. Here are options:'),
+                            suggestions=suggestions, blocked=blocked)
+                    session['last_search'] = None
+                    reasons = '\n'.join(
+                        f"- **{m['name']}** — {m['reason']}"
+                        for m in blocked)
+                    return deterministic(
+                        (f"{availability['canonical']} menu me hai, "
+                         'lekin abhi aapke liye safe/available nahi hai.'
+                         + (f'\n{reasons}' if reasons else '')
+                         if hinglish else
+                         f"{availability['canonical']} is on the menu, "
+                         'but it is not safe/available for you right now.'
+                         + (f'\n{reasons}' if reasons else '')),
+                        blocked=blocked)
+                preferred = availability.get('preferred') or []
+                rank = {name: i for i, name in enumerate(preferred)}
+                suggestions.sort(key=lambda s: rank.get(
+                    (s.get('name') or '').split(' (')[0], len(rank)))
+                descriptions = availability.get('descriptions') or {}
+                closest_names = []
+                for s in suggestions:
+                    base = (s.get('name') or '').split(' (')[0]
+                    if base and base not in closest_names:
+                        closest_names.append(base)
+                named = ', '.join(
+                    f"**{name}** ({descriptions[name]})"
+                    if name in descriptions else f'**{name}**'
+                    for name in closest_names[:3])
+                session['last_category'] = (
+                    'sweet' if query == 'sweet' else None)
+                session['blocked_sweets'] = (
+                    blocked if query == 'sweet' and not suggestions
+                    else [])
+                session['last_search'] = (
+                    {'query': message, 'suggestions': suggestions}
+                    if suggestions else None)
+                if suggestions:
+                    return deterministic(
+                        (f"{availability['requested']} menu me nahi hai. "
+                         f"Sabse paas ke options: {named}. "
+                         'Neeche wale cards closest options hain, '
+                         f"{availability['requested']} nahi."
+                         if hinglish else
+                         f"{availability['requested']} is not on the "
+                         f"menu here. Closest available: {named}. "
+                         'The cards below are the closest options, '
+                         f"not {availability['requested']}."),
+                        suggestions=suggestions, blocked=blocked)
+                return deterministic(
+                    (f"{availability['requested']} menu me nahi hai, aur "
+                     'abhi koi closest option bhi aapke liye '
+                     'safe/available nahi hai.'
+                     if hinglish else
+                     f"{availability['requested']} is not on the menu "
+                     'here, and no closest option is safe/available '
+                     'for you right now.')
+                    + ('\n' + _blocked_sweet_reply(blocked, profile,
+                                                     hinglish)
+                       if blocked and query == 'sweet' else ''),
+                    blocked=blocked)
             if re.search(r'\b(where is it available|where.*available|'
                          r'kahan milega|kaha milega|kahan available)\b', text):
                 if session.get('blocked_sweets'):

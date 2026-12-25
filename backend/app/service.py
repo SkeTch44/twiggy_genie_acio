@@ -84,6 +84,121 @@ def parse_order_restrictions(message, current=None):
     return base
 
 
+# Specific-dish availability: "does i have panner pista sweet" names a
+# dish that is not in the 46-dish catalog. It must get an honest
+# "not on the menu" + closest alternatives, never a repeat of the
+# generic sweet gallery as if that answered the question.
+_DISH_MISSPELLINGS = {
+    'panner': 'paneer', 'paner': 'paneer', 'pistachio': 'pista',
+    'piza': 'pizza', 'biriyani': 'biryani', 'dossa': 'dosa',
+    'noodels': 'noodles', 'sandwitch': 'sandwich', 'burgar': 'burger'}
+_GENERIC_FOOD_WORDS = frozenset(
+    'sweet dessert meetha mithaas mithai tasty yummy popular best '
+    'protein jain light healthy chinese spicy breakfast food khana '
+    'something kuch accha nice veg vegetarian nonveg egg eggetarian '
+    'calorie calories kcal low high more less under below within '
+    'budget rupees rs near nearby'.split())
+_NON_DISH_WORDS = frozenset(
+    'order orders id track tracking cart address location restaurant '
+    'resturant price cost payment delivery time status why where who '
+    'when how what which cancel refund coupon offer discount compare '
+    'these this that it first second third cheaper options option show '
+    'menu list else hello hi hey thanks thank you ok okay yes no '
+    'again repeat same previous last checkout preview review confirm'.split())
+_CLOSEST_DESCRIPTIONS = {
+    'Rasmalai': 'milky, nutty', 'Gulab Jamun': 'soft, syrupy',
+    'Fruit Custard': 'creamy, fruity',
+    'Chocolate Brownie': 'chocolatey',
+    'Peanut Chikki': 'crunchy, nutty'}
+
+
+def _normalize_dish_text(message):
+    text = re.sub(r'[^a-z0-9₹ ]+', ' ', (message or '').casefold())
+    text = re.sub(r'\b(?:under|below|within|₹|rs)\s*₹?\s*\d{2,5}\b', ' ', text)
+    text = re.sub(r'\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?)\b', ' ', text)
+    words = [_DISH_MISSPELLINGS.get(w, w) for w in text.split()]
+    return ' '.join(words)
+
+
+def dish_availability(message):
+    """Classify a specific named-dish ask against the catalog.
+
+    Returns None for generic/category/order/other questions (existing
+    flows own those), else a dict: available + canonical name, or
+    unavailable + requested name and the closest category to show.
+    """
+    raw = _normalize_dish_text(message)
+    if not raw or raw.split()[0] in ('what', 'who', 'how', 'why', 'when'):
+        return None
+    if re.match(r'^(order|add|place|book|reorder)\b', raw):
+        return None  # explicit ordering, not an availability question
+    intent = bool(re.search(
+        r'\b(have|available|milega|milta|chahiye|want|wanna|eat|'
+        r'khana hai|hai kya|get me|give me)\b', raw))
+    candidate = raw
+    for pattern in (
+            r'^(?:does|do|did|is|are|can|could|will|would)\s+'
+            r'(?:i|you|we|u|it)?\s*(?:have|get|order)?\s*',
+            r'^(?:where\s+is|where\s+can\s+i\s+get)\s+',
+            r'^(?:i|we)\s+(?:want|wanna|would like)\s+'
+            r'(?:to\s+)?(?:eat|have|order)?\s*',
+            r'^(?:mujhe|merko|mujko)\s+',
+            r'^(?:eat|have|get me|give me|show me|find me)\s+',
+            r'\s+(?:available|hai kya|milega(?:\s+kya)?|milta hai|'
+            r'chahiye|khana hai|please|near me|nearby)$'):
+        candidate = re.sub(pattern, '', candidate).strip()
+    tokens = candidate.split()
+    if not tokens or any(t in _NON_DISH_WORDS for t in tokens):
+        return None
+    content = [t for t in tokens if t not in _GENERIC_FOOD_WORDS]
+    if not content:
+        return None  # pure category ask: sweet/tasty/protein/...
+    bases = sorted({_base_name(d['name']) for d in store.dishes},
+                   key=len, reverse=True)
+    for base in bases:
+        if base.casefold() in candidate:
+            return {'available': True, 'requested': base,
+                    'canonical': base, 'query': base}
+    # Partial name of a real dish, e.g. "paneer butter" or "biryani".
+    for base in bases:
+        base_words = base.casefold().split()
+        if content and all(t in base_words for t in content) and (
+                len(content) >= 2 or intent):
+            return {'available': True, 'requested': base,
+                    'canonical': base, 'query': ' '.join(content)}
+    vocab = {w for base in bases for w in base.casefold().split()}
+    unknown = [t for t in content if t not in vocab]
+    if not unknown and not intent and len(content) < 2:
+        return None
+    if (unknown and not intent and len(content) == 1 and content[0]
+            not in ('pizza', 'burger', 'pasta', 'sandwich', 'sushi',
+                    'momos', 'tacos', 'ramen', 'steak', 'salmon')):
+        return None  # bare unknown word is not a dish request
+    # Named dish not in the catalog: closest by category/ingredients.
+    if _SWEET_RE.search(candidate) or 'pista' in tokens:
+        preferred = ['Rasmalai', 'Gulab Jamun', 'Fruit Custard',
+                     'Chocolate Brownie', 'Peanut Chikki']
+        closest_query, label = 'sweet', 'closest sweets'
+    else:
+        overlap = [(len(set(content) & set(b.casefold().split())), b)
+                   for b in bases]
+        best = max(overlap)
+        if best[0]:
+            preferred, closest_query = [best[1]], best[1]
+            label = 'closest options'
+        else:
+            preferred = ['Pav Bhaji', 'Chole Bhature', 'Veg Manchurian',
+                         'Veg Hakka Noodles', 'Paneer Butter Masala']
+            closest_query, label = 'tasty', 'closest tasty options'
+    return {'available': False,
+            'requested': candidate[:1].upper() + candidate[1:],
+            'closest_query': closest_query, 'closest_label': label,
+            'preferred': preferred,
+            'descriptions': {name: _CLOSEST_DESCRIPTIONS[name]
+                             for name in preferred
+                             if name in _CLOSEST_DESCRIPTIONS}}
+
+
 class Store:
     def __init__(self, url=None):
         self.engine = db.make_engine(url)

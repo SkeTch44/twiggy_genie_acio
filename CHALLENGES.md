@@ -484,6 +484,20 @@ per-order dairy block, chat delete, headless screenshots
 
 ---
 
+## 23. Specific dish not on menu repeated generic gallery (25 Dec)
+
+"does i have panner pista sweet" repeated the sweet cards with no
+answer: the misspelling was unknown and "sweet" made it a category
+search. Specific named dishes are now classified against the 46-dish
+catalog (misspellings normalised: panner→paneer, pista/pistachio) in
+service, runtime and UI. Absent dish → "not on the menu here" plus
+closest alternatives labelled closest (Rasmalai first for paneer
+pista: milky, nutty); present dish → "Yes — available" with exact
+cards. Verified transcript sequence, pizza, Paneer Butter Masala,
+headless screenshot `paneer-pista-unavailable.png`. CI fix held.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs
