@@ -286,7 +286,9 @@ def build_model(model_name: str, *, provider: str = 'gemini'):
             'Set it in the same terminal/session that starts uvicorn '
             '(or in the host env vars), then restart the server.')
     from langchain_google_genai import ChatGoogleGenerativeAI
-    return ChatGoogleGenerativeAI(model=model_name, temperature=0)
+    # gemini-3.5-flash-lite uses fixed sampling defaults; passing
+    # temperature only triggers an ignored-parameter warning.
+    return ChatGoogleGenerativeAI(model=model_name)
 
 
 async def get_mcp_tools(token: str, cache_scope: str = '', user_message: str = '', location=None):
