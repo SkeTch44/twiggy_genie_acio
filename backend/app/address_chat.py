@@ -1,0 +1,274 @@
+"""Delivery address given in chat, reviewed by a human before ordering.
+
+The user types the address naturally ("deliver to Rohan, 22/413 Sarita
+Vihar Delhi 110076, phone ...", "ye address pe bhejo, mere dost ke
+liye") instead of filling a form. Deterministic extraction runs first;
+an LLM extraction fills only the fields the parser could not find, and
+every field is validated by the same rules as the address form before
+anything is saved. Nothing here places an order: the extracted address
+goes back as a review card and the user must confirm it ("Address sahi
+hai" tick/button or in chat) before payment/placement unlocks.
+"""
+import json
+import os
+import re
+
+CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Bangalore', 'Hyderabad',
+          'Chennai', 'Pune', 'Kolkata', 'Ahmedabad', 'Jaipur', 'Lucknow',
+          'Noida', 'Gurgaon', 'Gurugram', 'Ghaziabad', 'Faridabad')
+
+_INTENT = re.compile(
+    r'\b(deliver (?:it |this )?to|delivery address|my address|'
+    r'mera address|meri address|address hai|address he|ye address|'
+    r'yeh address|is address|iss address|address pe|address par|'
+    r'address mein|bhej do|bhejo|bhej dena|send it to|ship to|'
+    r'address:|pata hai|mera pata)\b', re.I)
+_PHONE = re.compile(r'(?:\+91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})\b')
+_PINCODE = re.compile(r'\b([1-9]\d{5})\b')
+_CONFIRM = re.compile(
+    r'\b(address sahi hai|address sahi he|address theek hai|'
+    r'address thik hai|confirm address|address confirm|'
+    r'address correct|yes,? address|haan,? address|'
+    r'address ok|address okay)\b', re.I)
+_EDIT = re.compile(
+    r'\b(address (?:change|badal|galat|edit|update)|change (?:the )?address|'
+    r'phone (?:change|badal|galat)|number (?:change|badal|galat)|'
+    r'galat address|address galat)\b', re.I)
+_OTHER = re.compile(
+    r'\b(someone else|my friend|a friend|mere dost|meri dost|dost ke liye|'
+    r'friend ke liye|for him|for her|uske liye|unke liye|bhai ke liye|'
+    r'behen ke liye|sister ke liye|brother ke liye)\b', re.I)
+_LANDMARK = re.compile(
+    r'\b(?:near|landmark[:\s]*|ke paas|paas me|paas mein)\s+([^,.;]+)', re.I)
+_NAME_PATTERNS = (
+    re.compile(r'\bdeliver (?:it |this )?to\s+([A-Za-z][A-Za-z ]{0,40}?)(?:,|;|\d|$)'),
+    re.compile(r'\bsend it to\s+([A-Za-z][A-Za-z ]{0,40}?)(?:,|;|\d|$)'),
+    re.compile(r'\b(?:mera naam|my name is|name[:\s]+)\s*([A-Za-z][A-Za-z ]{0,40}?)(?:,|;|\d|$)'),
+    re.compile(r'\b(?:mere dost|meri dost|my friend|dost)\s+([A-Za-z][A-Za-z]{1,30})\s+ke liye\b'),
+    re.compile(r'\b([A-Z][a-z]{1,30})\s+ke liye\b'),
+    re.compile(r'\bfor\s+(?:my friend\s+)?([A-Z][a-z]{1,30})(?:,|;|$)'),
+    # "ye address pe bhejo: Aman, B-42 ..." — name right after trigger.
+    re.compile(r'\b(?:bhejo|bhej do|address)\s*:\s*([A-Z][a-z]{1,30})\s*,'),
+)
+_TRIGGER_SEGMENT = re.compile(
+    r'^(ye|yeh|is|iss)?\s*(address\s*)?(pe|par|mein|me)?\s*'
+    r'(bhej do|bhejo|bhej dena|deliver karo|deliver kar do)?$|'
+    r'^(mera|meri|my)?\s*(address|pata)\s*(hai|he|is)?$|'
+    r'^(deliver|send|ship)\s*(it\s*)?(to)?$|'
+    r'^(mere dost|meri dost|dost|friend|someone else)?\s*ke liye$|'
+    r'^for\s+(me|myself|him|her|someone else)$', re.I)
+
+
+def is_address_message(message=''):
+    text = (message or '').strip()
+    if _CONFIRM.search(text) or _EDIT.search(text):
+        return True
+    if _INTENT.search(text):
+        return True
+    # A bare address block: pincode plus a phone number reads as an
+    # address even without a trigger phrase.
+    return bool(_PINCODE.search(text) and _PHONE.search(text)
+                and len(text) > 25)
+
+
+def is_address_confirmation(message=''):
+    return bool(_CONFIRM.search(message or ''))
+
+
+def _clean_name(raw):
+    name = re.sub(r'\s+', ' ', (raw or '')).strip(' ,.;:')
+    name = re.sub(r'\b(ke liye|please|phone|address)\b.*$', '', name,
+                  flags=re.I).strip()
+    if not name or len(name) > 60 or len(name.split()) > 4:
+        return ''
+    if name.casefold() in ('me', 'myself', 'him', 'her', 'dost',
+                           'friend', 'someone else', 'mere', 'meri'):
+        return ''
+    return name.title() if name.islower() or name.isupper() else name
+
+
+def _extract_name(text):
+    for pattern in _NAME_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            name = _clean_name(match.group(1))
+            if name:
+                return name
+    return ''
+
+
+def _address_line(text, name, phone, landmark, city):
+    """What remains of the message once known fields are removed."""
+    work = ' ' + text.strip() + ' '
+    if phone:
+        work = re.sub(r'(?:phone|mobile|number|call|contact)?[:\s]*'
+                      r'(?:\+91[\s-]?)?' + re.escape(phone[:5]) +
+                      r'[\s-]?' + re.escape(phone[5:]) + r'\b', ' ', work)
+    if landmark:
+        work = re.sub(r'\b(?:near|landmark[:\s]*|ke paas|paas me|paas mein)\s+'
+                      + re.escape(landmark), ' ', work, flags=re.I)
+    segments = []
+    for segment in re.split(r'[,;\n]', work):
+        seg = re.sub(r'\s+', ' ', segment).strip(' :.-')
+        if not seg:
+            continue
+        seg = re.sub(r'^(deliver (?:it |this )?to|send it to|ship to)\s+'
+                     + (re.escape(name) if name else r'\S+') + r'\b',
+                     '', seg, flags=re.I).strip(' :.-')
+        seg = re.sub(r'^(ye|yeh|is|iss)\s+address\s+(pe|par|mein|me)\s+'
+                     r'(bhej do|bhejo|bhej dena)?\s*:?\s*', '', seg,
+                     flags=re.I).strip(' :.-')
+        seg = re.sub(r'^(mera|meri|my)\s+(address|pata)\s+(hai|he|is)?\s*:?\s*',
+                     '', seg, flags=re.I).strip(' :.-')
+        seg = re.sub(r'\b(mere dost|meri dost|dost|friend|someone else|'
+                     + (re.escape(name) if name else r'$^') +
+                     r')\s+ke liye\b', '', seg, flags=re.I).strip(' :.-')
+        seg = re.sub(r'\b(phone|mobile|number|call|contact)\b[:\s]*$',
+                      '', seg, flags=re.I).strip(' :.-')
+        if not seg or _TRIGGER_SEGMENT.match(seg):
+            continue
+        if name and seg.casefold() == name.casefold():
+            continue
+        if city and seg.casefold() == city.casefold():
+            continue
+        if re.fullmatch(r'(phone|mobile|number)[:\s]*\d+', seg, re.I):
+            continue
+        segments.append(seg)
+    line = ', '.join(segments)
+    if city:
+        # "Sarita Vihar Delhi 110076" -> keep the pincode, drop the city
+        # word (city is its own field).
+        line = re.sub(r'\b' + re.escape(city) + r'\b', '', line,
+                      flags=re.I)
+    line = re.sub(r'\s*,\s*', ', ', line)
+    line = re.sub(r'\s+', ' ', line).strip(' ,.-')
+    line = re.sub(r'(,\s*)+', ', ', line).strip(' ,')
+    return line
+
+
+def parse_address(message, profile=None, draft=None):
+    """Extract address fields from one chat message.
+
+    Returns None when the message is not address-shaped. Otherwise a
+    dict of fields plus ``missing`` (fields still needed) — the caller
+    asks only for those, never re-asks the whole address.
+    """
+    text = re.sub(r'\s+', ' ', (message or '')).strip()
+    profile = profile or {}
+    draft = draft or {}
+    # Draft continuation: a lone phone number / short reply completes
+    # the pending draft instead of starting a new intent.
+    if draft and not _INTENT.search(text):
+        phone_match = _PHONE.search(text)
+        if phone_match and len(re.sub(r'\D', '', text)) <= 13:
+            merged = {**draft,
+                      'phone': re.sub(r'[\s-]', '', phone_match.group(1))}
+            return _finish(merged)
+        if draft.get('missing') == ['recipient_name'] and len(text) <= 40:
+            return _finish({**draft, 'recipient_name': _clean_name(text)})
+        return None
+    if not is_address_message(text):
+        return None
+    if _CONFIRM.search(text) and not _PHONE.search(text) \
+            and not _PINCODE.search(text):
+        return {'confirmation': True}
+    phone_match = _PHONE.search(text)
+    phone = (re.sub(r'[\s-]', '', phone_match.group(1))
+             if phone_match else draft.get('phone', ''))
+    landmark_match = _LANDMARK.search(text)
+    landmark = ((landmark_match.group(1).strip(' ,.;')
+                 if landmark_match else '') or draft.get('landmark', ''))
+    city = draft.get('city', '')
+    for candidate in CITIES:
+        if re.search(r'\b' + candidate + r'\b', text, re.I):
+            city = 'Bengaluru' if candidate == 'Bangalore' else candidate
+            break
+    city = city or profile.get('city') or ''
+    name = _extract_name(text) or draft.get('recipient_name', '')
+    other = bool(_OTHER.search(text)) or draft.get('recipient_type') == 'other'
+    profile_name = (profile.get('name') or '').strip()
+    if not name and not other:
+        name = profile_name
+    if name and profile_name and not other:
+        # Delivering to a different named person is "someone else".
+        if name.split()[0].casefold() != profile_name.split()[0].casefold():
+            other = True
+    line = _address_line(text, name, phone, landmark, city)
+    if len(line) < 8 and draft.get('address_line'):
+        line = draft['address_line']
+    return _finish({
+        'recipient_type': 'other' if other else 'self',
+        'recipient_name': name,
+        'phone': phone,
+        'address_line': line,
+        'landmark': landmark,
+        'city': city,
+    })
+
+
+def _finish(fields):
+    missing = []
+    if not (fields.get('recipient_name') or '').strip():
+        missing.append('recipient_name')
+    if not re.fullmatch(r'\+?\d{10,15}', fields.get('phone') or ''):
+        missing.append('phone')
+    if len((fields.get('address_line') or '').strip()) < 8:
+        missing.append('address_line')
+    if not (fields.get('city') or '').strip():
+        missing.append('city')
+    return {**fields, 'missing': missing}
+
+
+def merge_fields(base, extra):
+    """Fill only empty fields of ``base`` from ``extra`` (LLM output)."""
+    merged = dict(base)
+    for key in ('recipient_type', 'recipient_name', 'phone',
+                'address_line', 'landmark', 'city'):
+        value = (extra or {}).get(key)
+        if isinstance(value, str) and value.strip() \
+                and not str(merged.get(key) or '').strip():
+            merged[key] = value.strip()
+    if merged.get('recipient_type') not in ('self', 'other'):
+        merged['recipient_type'] = 'self'
+    merged['phone'] = re.sub(r'[\s-]', '', merged.get('phone') or '')
+    if merged['phone'].startswith('+91'):
+        merged['phone'] = merged['phone'][3:]
+    return _finish(merged)
+
+
+async def llm_extract(message, model_factory=None):
+    """LLM extraction fallback for phrasing the parser cannot split.
+
+    Returns a fields dict or None. The caller merges only missing
+    fields and validates with the normal address rules, so a bad model
+    reply can never save an invalid address.
+    """
+    if model_factory is None:
+        if not (os.environ.get('GOOGLE_API_KEY', '').strip()
+                or os.environ.get('GEMINI_API_KEY', '').strip()):
+            return None
+        from .langgraph_agent import build_model, connection_settings
+        try:
+            _, model_name, _ = connection_settings('address-extract')
+        except ValueError:
+            model_name = os.environ.get('GENIE_MODEL',
+                                        'gemini-3.5-flash-lite')
+        model_factory = lambda: build_model(model_name)  # noqa: E731
+    prompt = (
+        'Extract a delivery address from this message. Reply with JSON '
+        'only, keys: recipient_type ("self" or "other"), recipient_name, '
+        'phone, address_line, landmark, city. Use empty strings for '
+        'anything not stated. Do not invent values.\nMessage: '
+        + json.dumps(message))
+    try:
+        model = model_factory()
+        reply = await model.ainvoke(prompt)
+        content = getattr(reply, 'content', '') or ''
+        if isinstance(content, list):
+            content = ''.join(block.get('text', '') for block in content
+                              if isinstance(block, dict))
+        match = re.search(r'\{.*\}', content, re.S)
+        data = json.loads(match.group(0)) if match else None
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None

@@ -414,7 +414,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'nonveg',allergens:[],city:'Delhi',budget:1000000},chats:[],currentChatId:null,orderRestrictions:{},
- cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,blockedSweets:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,
+ cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,blockedSweets:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,
  group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false,
  location:JSON.parse(localStorage.getItem('twiggy_location')||'null')};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
@@ -925,6 +925,41 @@ async function answerOrderQuestion(text){
   ?`${hypothetical?'Haan, order place karte hi live tracking order ID ke saath milegi. ':''}Aapka last order already placed hai.\nOrder ID: ${o.order_id}\n${items} · ${money(o.total)} · Status: ${o.status.replaceAll('_',' ')}`
   :`${hypothetical?'Yes — live tracking with the order ID appears as soon as you place an order. ':''}Your last order is already placed.\nOrder ID: ${o.order_id}\n${items} · ${money(o.total)} · Status: ${o.status.replaceAll('_',' ')}`);
  showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address,o);orderChips();return true;}
+/* ---------- address in chat + human review ---------- */
+function isAddressText(text){
+ const t=text.toLowerCase();
+ if(state.pendingAddressMissing?.length)return true;
+ return /\b(deliver (it |this )?to|delivery address|my address|mera address|address hai|ye address|yeh address|is address|address pe|address par|bhej do|bhejo|send it to|address sahi hai|confirm address|address confirm|address change|phone change)\b/.test(t)
+  ||(/\b[1-9]\d{5}\b/.test(t)&&/\b[6-9]\d{9}\b/.test(t.replace(/[\s-]/g,''))&&t.length>25);}
+function renderAddressReview(review){
+ if(!review)return;
+ state.pendingAddressMissing=review.missing?.length?review.missing:null;
+ const a=review.address;if(!a)return;
+ state.addresses=[a,...state.addresses.filter(x=>x.id!==a.id)];
+ state.selectedAddressId=a.id;
+ if(review.confirmed)state.addressTickFor=a.id;
+ const el=addHTML(`<div class="card">
+  <h3>${review.confirmed?'Address confirmed':'Review this address'}</h3>
+  <div class="muted">${a.recipient_type==='other'?'For someone else':'For you'} · saved to your account</div>
+  <div style="margin-top:12px;font-size:16px;line-height:1.55">
+   <b>${esc(a.recipient_name)}</b><br>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)}<br>
+   Phone: ${esc(a.phone)}</div>
+  ${review.confirmed
+   ?'<div class="budgetline">✓ Address sahi hai — confirmed by you. Payment is unlocked in your order review.</div>'
+   :`<p class="muted" style="margin-top:12px">Check it carefully. The order cannot be placed until you confirm this exact address. Wrong? Just type the correction in chat.</p>
+     <button class="bigbtn" data-addr-confirm type="button" style="margin-top:8px">✓ Address sahi hai</button>`}
+ </div>`);
+ const btn=el.querySelector('[data-addr-confirm]');
+ if(btn)btn.onclick=async()=>{
+  btn.disabled=true;
+  try{
+   const saved=await api('/api/addresses/'+encodeURIComponent(a.id)+'/confirm',{method:'POST'});
+   state.addresses=[saved,...state.addresses.filter(x=>x.id!==saved.id)];
+   state.selectedAddressId=saved.id;state.addressTickFor=saved.id;
+   window.dispatchEvent(new CustomEvent('twiggy-address-confirmed',{detail:{id:saved.id}}));
+   btn.textContent='✓ Address sahi hai — confirmed';toast('Address confirmed.');
+  }catch(e){btn.disabled=false;toast(cleanReply(e.message));}};
+}
 async function handleUserText(text){
  text=(text||'').trim();if(!text||state.busy)return;
  const chat=ensureChat();$('#threadTitle').textContent=chatLabel(chat);
@@ -932,6 +967,12 @@ async function handleUserText(text){
  const t=text.toLowerCase();
  try{
   state.busy=true;$('#send').disabled=true;
+  if(isAddressText(text)){
+   const out=await streamChat(text);
+   if(out?.reply)addMsg('genie',cleanReply(out.reply));
+   if(out?.address_review)renderAddressReview(out.address_review);
+   if(out?.cart){state.cart=out.cart;refreshHeader();}
+   return;}
   await applyOrderRestrictions(text);
   if(/^(order it|order this|yes order|place (the )?order|confirm)/.test(t)&&state.lastSuggestions.length&&!state.preview){
    state.busy=false;await orderDish(state.lastSuggestions[0]);return;}
@@ -945,6 +986,7 @@ async function handleUserText(text){
   if(out?.blocked_matches?.length&&/\b(sweet|dessert|meetha|mithai)\b/.test(t)){
    state.blockedSweets=out.blocked_matches;state.lastSuggestions=[];}
   if(out?.reply)addMsg('genie',cleanReply(out.reply));
+  if(out?.address_review)renderAddressReview(out.address_review);
   if(out?.cart){state.cart=out.cart;refreshHeader();}
   if(out?.preview){state.preview=out.preview;state.previewFromChat=true;showReview(out.preview);}
   else if(out?.suggestions?.length)renderSuggestionGallery(out.suggestions,ask);
@@ -1017,9 +1059,9 @@ function showReview(p){
   <div class="budgetline">${inside?`Inside your ${money(budget)} budget, with ${money(budget-p.total)} to spare.`:`That is ${money(p.total-budget)} over your ${money(budget)} budget — Genie will ask before going ahead.`}</div>
   <div class="addrbox">
    <h4>Where should we deliver?</h4>
-   <div class="muted">Order for yourself, or send it to someone else. Saved addresses stay on your account.</div>
+   <div class="muted">Just type the address in chat — for yourself or someone else. Example: “deliver to Rohan, 22/413 Sarita Vihar, Delhi 110076, phone 98…” Genie will show it back, and you confirm it before ordering. No form filling needed.</div>
    <div class="addrlist" data-addrlist><div class="muted">Loading your saved addresses…</div></div>
-   <button class="pillbtn" data-addr-toggle type="button" style="margin-top:12px">+ Add a new address</button>
+   <button class="pillbtn" data-addr-toggle type="button" style="margin-top:12px">Or fill a form instead</button>
    <form class="addrform" data-addrform hidden>
     <div class="field"><label>This order is for</label><div class="seg" data-recipient>
      <button type="button" data-v="self" class="on">Myself</button>
@@ -1040,7 +1082,7 @@ function showReview(p){
    </form>
   </div>
   <div class="checklist">
-   <button class="check" data-check="address" type="button"><span class="box">✓</span><span data-addrcheck>Add a delivery address above</span></button>
+   <button class="check" data-check="address" type="button"><span class="box">✓</span><span data-addrcheck>Type your delivery address in chat, then confirm it here</span></button>
    <button class="check" data-check="items" type="button"><span class="box">✓</span>I checked the items and total</button>
    <button class="check" data-check="pay" type="button"><span class="box">✓</span>Payment chosen below</button>
   </div>
@@ -1054,11 +1096,15 @@ function showReview(p){
   items:el.querySelector('[data-check="items"]'),
   pay:el.querySelector('[data-check="pay"]')};
  const selected=()=>state.addresses.find(a=>a.id===state.selectedAddressId)||null;
+ let addressTicked=state.addressTickFor===state.selectedAddressId&&!!state.selectedAddressId;
  const gate=()=>{
   const a=selected();
-  checks.address.classList.toggle('done',!!a);
+  if(state.addressTickFor!==state.selectedAddressId)addressTicked=false;
+  checks.address.classList.toggle('done',!!a&&addressTicked);
   el.querySelector('[data-addrcheck]').textContent=a
-   ?'Deliver to '+addressLine(a):'Add a delivery address above';
+   ?(addressTicked?'✓ Address sahi hai — deliver to '+addressLine(a)
+    :'Review this address, then tick: Address sahi hai — '+addressLine(a))
+   :'Type your delivery address in chat, then confirm it here';
   const etaLine=el.querySelector('[data-etaline]');
   if(etaLine){
    let dist=p.distance_km,eta=p.eta_min;
@@ -1068,7 +1114,7 @@ function showReview(p){
    etaLine.textContent=(p.restaurant_name?p.restaurant_name+' · ':'')
     +(dist!=null?Number(dist).toFixed(1)+' km away · ~'+eta+' min · ':'')
     +'~'+(p.total_calories_kcal||0)+' kcal in all';}
-  const ready=!!a&&checks.items.classList.contains('done');
+  const ready=!!a&&addressTicked&&checks.items.classList.contains('done');
   el.querySelectorAll('[data-pay]').forEach(b=>b.disabled=!ready);
   el.querySelectorAll('.walkstep')[1].classList.toggle('on',ready);};
  const renderAddresses=()=>{
@@ -1077,9 +1123,11 @@ function showReview(p){
    `<button class="addropt ${a.id===state.selectedAddressId?'on':''}" type="button" data-addr="${esc(a.id)}">
      <span class="radio">✓</span><span><b>${a.recipient_type==='other'?'For someone else':'For me'} · ${esc(a.recipient_name)}</b>
      <span>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)} · ${esc(a.phone)}${a.lat!=null?' · location pinned':''}</span></span></button>`).join('')
-   :'<div class="muted">No saved address yet — add one below, it takes a minute.</div>';
+   :'<div class="muted">No saved address yet — type it in chat below, Genie will show it back for your review.</div>';
   box.querySelectorAll('[data-addr]').forEach(b=>b.onclick=()=>{
-   state.selectedAddressId=b.dataset.addr;renderAddresses();gate();});
+   state.selectedAddressId=b.dataset.addr;addressTicked=false;
+   if(state.addressTickFor!==b.dataset.addr)state.addressTickFor=null;
+   renderAddresses();gate();});
   gate();};
  const form=el.querySelector('[data-addrform]');
  let pinnedLocation=null;
@@ -1112,18 +1160,30 @@ function showReview(p){
   try{
    const saved=await api('/api/addresses',{method:'POST',body:JSON.stringify(body)});
    state.addresses=[saved,...state.addresses.filter(a=>a.id!==saved.id)];
-   state.selectedAddressId=saved.id;form.hidden=true;renderAddresses();
-   toast('Address saved to your account.');
+   state.selectedAddressId=saved.id;state.addressTickFor=null;addressTicked=false;
+   form.hidden=true;renderAddresses();
+   toast('Address saved. Review it and tick Address sahi hai.');
   }catch(ex){err.textContent=cleanReply(ex.message);}};
  checks.items.onclick=()=>{checks.items.classList.toggle('done');gate();};
- checks.address.onclick=()=>{el.querySelector('.addrbox').scrollIntoView({behavior:'smooth',block:'center'});};
- const choosePay=fn=>()=>{if(!selected()){toast('Add a delivery address first.');return;}
+ checks.address.onclick=async()=>{
+  const a=selected();
+  if(!a){toast('Type your delivery address in chat first.');return;}
+  try{
+   const saved=await api('/api/addresses/'+encodeURIComponent(a.id)+'/confirm',{method:'POST'});
+   state.addresses=[saved,...state.addresses.filter(x=>x.id!==saved.id)];
+   state.addressTickFor=saved.id;addressTicked=true;renderAddresses();gate();
+   toast('Address confirmed.');
+  }catch(e){toast(cleanReply(e.message));}};
+ window.addEventListener('twiggy-address-confirmed',e=>{
+  if(e.detail?.id===state.selectedAddressId){addressTicked=true;
+   loadAddresses().then(()=>{renderAddresses();gate();});}});
+ const choosePay=fn=>()=>{if(!selected()){toast('Type your delivery address in chat first.');return;}
+  if(!addressTicked){toast('Review the address and tick Address sahi hai first.');return;}
   checks.pay.classList.add('done');
   el.querySelectorAll('.walkstep').forEach((w,i)=>w.classList.toggle('on',i===2));fn();};
  el.querySelector('[data-pay="cod"]').onclick=choosePay(()=>placeOrder('cod',el));
  el.querySelector('[data-pay="qr"]').onclick=choosePay(()=>showQR(p,el));
- loadAddresses().then(()=>{renderAddresses();
-  if(!state.addresses.length)form.hidden=false;});
+ loadAddresses().then(()=>{renderAddresses();gate();});
  gate();
 }
 function drawDemoQR(canvas,text){
@@ -1153,7 +1213,9 @@ function showQR(p,reviewEl){
 }
 async function placeOrder(method,reviewEl){
  if(!state.preview||state.busy)return;
- if(!state.selectedAddressId){toast('Add a delivery address first.');return;}
+ if(!state.selectedAddressId){toast('Type your delivery address in chat first.');return;}
+ if(state.addressTickFor!==state.selectedAddressId){
+  toast('Review the address and tick Address sahi hai first.');return;}
  state.busy=true;
  try{
   setStatus('Placing your order…');

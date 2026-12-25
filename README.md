@@ -65,6 +65,17 @@ who only need MCP access use the token endpoint below.
 that id), `order_status`. Typed input/output schemas, stateless
 Streamable HTTP, bearer token re-resolved on every tool call.
 
+## Delivery address — given in chat, confirmed by a human
+
+No form filling: the user types the address in chat ("deliver to
+Rohan, 22/413 Sarita Vihar, Delhi 110076, phone …", "ye address pe
+bhejo, mere dost ke liye …"). Deterministic extraction (LLM only for
+fields the parser misses, same validation as the form) saves it and
+shows a review card. **Human-in-the-loop:** payment/placement stays
+locked until the user confirms the exact address ("Address sahi hai"
+tick, or typed in chat); editing in chat resets the confirmation.
+Saved addresses remain selectable; the form is a collapsed fallback.
+
 ## Distance and delivery ETA
 
 One server-side formula (`backend/app/service.py`): haversine distance

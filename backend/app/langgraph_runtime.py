@@ -16,7 +16,7 @@ from .langgraph_agent import (
 )
 from .mcp_contract import validate_output
 from .genie_state import GenieState
-from . import service
+from . import address_chat, service
 from starlette.concurrency import run_in_threadpool
 
 log = logging.getLogger(__name__)
@@ -421,6 +421,48 @@ def _location_reply(profile, location, hinglish=False):
             'for your exact current location.')
 
 
+_MISSING_ASK = {
+    'recipient_name': ('Whose name should the delivery be in?',
+                       'Delivery kis ke naam par hogi?'),
+    'phone': ('What phone number should the delivery person call?',
+              'Delivery wala kis number par call kare? Phone number bata dijiye.'),
+    'address_line': ('Please type the full delivery address in chat.',
+                     'Poora delivery address chat me likh dijiye.'),
+    'city': ('Which city is this address in?',
+             'Ye address kis city me hai?'),
+}
+
+
+def _address_review_reply(address, hinglish=False, confirmed=False):
+    who = ('For someone else' if address.get('recipient_type') == 'other'
+           else 'For you')
+    lines = [f"- **{who}: {address.get('recipient_name')}**",
+             f"- {address.get('address_line')}"
+             + (f", near {address['landmark']}"
+                if address.get('landmark') else '')
+             + f", {address.get('city')}",
+             f"- Phone: {address.get('phone')}"]
+    if confirmed:
+        head = ('Address confirm ho gaya hai:' if hinglish
+                else 'Address confirmed:')
+        tail = ('Ab aap order review karke payment choose kar sakte hain.'
+                if hinglish else
+                'You can now review your order and choose payment.')
+    else:
+        head = ('Address mil gaya — please review kar lijiye:'
+                if hinglish else
+                'Got your address — please review it:')
+        tail = ('Sahi hai to neeche **Address sahi hai** tick kijiye, '
+                'ya chat me likhiye "address sahi hai". Galat hai to '
+                'chat me sahi address likh dijiye. Confirm kiye bina '
+                'order place nahi hoga.' if hinglish else
+                'If it is correct, tick **Address sahi hai** below or '
+                'type "address sahi hai" in chat. If anything is wrong, '
+                'just type the correction in chat. The order cannot be '
+                'placed until you confirm this address.')
+    return head + '\n' + '\n'.join(lines) + '\n' + tail
+
+
 def _valid_profile_location(profile):
     lat, lng = profile.get('lat'), profile.get('lng')
     return (isinstance(lat, (int, float)) and isinstance(lng, (int, float))
@@ -518,12 +560,92 @@ class GenieRuntime:
                         log.warning('Chat history save failed')
                 return out
 
-            def deterministic(reply, suggestions=None, blocked=None):
+            def deterministic(reply, suggestions=None, blocked=None,
+                              extra=None):
                 return finish({
                     'reply': reply, 'trace': [], 'cart': cart,
                     'preview': None, 'suggestions': suggestions or [],
                     'blocked_matches': blocked or [], 'usage': None,
-                    'model_provider': 'deterministic'})
+                    'model_provider': 'deterministic', **(extra or {})})
+
+            # Address in chat + human-in-the-loop review. The user types
+            # the address naturally; extraction (deterministic, LLM only
+            # for missing fields) saves it, then the user must confirm
+            # the exact address before any UI order can be placed.
+            draft = session.get('pending_address_draft')
+            parsed_address = address_chat.parse_address(
+                message, profile, draft)
+            if parsed_address and parsed_address.get('confirmation'):
+                pending_id = session.get('pending_address_id')
+                if pending_id:
+                    confirmed = await run_in_threadpool(
+                        service.store.confirm_address,
+                        {'id': user_id}, pending_id)
+                    if 'error' not in confirmed:
+                        session['pending_address_draft'] = None
+                        return deterministic(
+                            _address_review_reply(confirmed, hinglish,
+                                                  confirmed=True),
+                            extra={'address_review': {
+                                'address': confirmed, 'confirmed': True,
+                                'missing': []}})
+                return deterministic(
+                    'Pehle chat me delivery address likh dijiye, phir '
+                    'main review ke liye dikha dunga.' if hinglish else
+                    'Type the delivery address in chat first, and I will '
+                    'show it back for your review.')
+            if parsed_address:
+                if parsed_address['missing']:
+                    # LLM fallback fills only what the parser missed;
+                    # validation below still decides what can save.
+                    try:
+                        llm_fields = await asyncio.wait_for(
+                            address_chat.llm_extract(message), 15)
+                    except Exception:
+                        llm_fields = None
+                    if llm_fields:
+                        parsed_address = address_chat.merge_fields(
+                            parsed_address, llm_fields)
+                if parsed_address['missing']:
+                    session['pending_address_draft'] = parsed_address
+                    ask = _MISSING_ASK[parsed_address['missing'][0]][
+                        1 if hinglish else 0]
+                    known = ', '.join(
+                        str(parsed_address[k]) for k in
+                        ('recipient_name', 'address_line', 'city')
+                        if parsed_address.get(k))
+                    return deterministic(
+                        (f'Address note kar liya ({known}). {ask}'
+                         if hinglish and known else
+                         f'Noted ({known}). {ask}' if known else ask),
+                        extra={'address_review': {
+                            'address': None, 'confirmed': False,
+                            'missing': parsed_address['missing'],
+                            'draft': {k: parsed_address.get(k) for k in
+                                      ('recipient_type', 'recipient_name',
+                                       'phone', 'address_line',
+                                       'landmark', 'city')}}})
+                saved = await run_in_threadpool(
+                    service.store.create_address, {'id': user_id},
+                    {k: parsed_address.get(k) for k in
+                     ('recipient_type', 'recipient_name', 'phone',
+                      'address_line', 'landmark', 'city')})
+                if 'error' in saved:
+                    session['pending_address_draft'] = parsed_address
+                    return deterministic(
+                        saved['message'] + (' Chat me sahi karke likh '
+                                            'dijiye.' if hinglish else
+                                            ' Type the correction in chat.'),
+                        extra={'address_review': {
+                            'address': None, 'confirmed': False,
+                            'missing': [], 'draft': parsed_address}})
+                session['pending_address_draft'] = None
+                session['pending_address_id'] = saved['id']
+                return deterministic(
+                    _address_review_reply(saved, hinglish),
+                    extra={'address_review': {
+                        'address': saved, 'confirmed': False,
+                        'missing': []}})
 
             # Latest category/intent wins over stale search/order context.
             # These are code-handled because the transcript failure was
@@ -764,7 +886,13 @@ class GenieRuntime:
                     service.store.address_for, user, address_id)
                 if not address:
                     return {'error': 'address_required',
-                            'message': 'Add a delivery address before placing the order.'}
+                            'message': 'Give a delivery address in chat '
+                                       'before placing the order.'}
+                if not address.get('confirmed_at'):
+                    return {'error': 'address_confirmation_required',
+                            'message': 'Please review the delivery '
+                                       'address and confirm it before '
+                                       'placing the order.'}
             preview = await run_in_threadpool(self.state.consume, user_id, confirmation_id)
             if preview is None:
                 return {'error': 'approval_required', 'message': 'Preview the order in Genie again.'}

@@ -66,6 +66,10 @@ addresses = Table('addresses', metadata,
     Column('city', String, nullable=False),
     Column('lat', Float, nullable=True), Column('lng', Float, nullable=True),
     Column('created_at', Float, nullable=False),
+    # Human-in-the-loop review: an address extracted from chat (or saved
+    # via the fallback form) must be confirmed by the user before a UI
+    # order can be placed to it. Editing resets this to NULL.
+    Column('confirmed_at', Float, nullable=True),
     CheckConstraint("recipient_type IN ('self', 'other')"))
 
 # Genie-only persistent approval and last successful MCP receipt.
@@ -128,6 +132,10 @@ def initialize(engine, restaurant_rows, dish_rows):
         for col in ('lat', 'lng'):
             if col not in addr_cols:
                 conn.exec_driver_sql(f'ALTER TABLE addresses ADD COLUMN {col} FLOAT')
+        # v5: human-review confirmation timestamp on addresses.
+        if 'confirmed_at' not in addr_cols:
+            conn.exec_driver_sql(
+                'ALTER TABLE addresses ADD COLUMN confirmed_at FLOAT')
         for table, rows in ((restaurants, restaurant_rows), (dishes, dish_rows)):
             existing = set(conn.execute(select(table.c.id)).scalars())
             missing = [row for row in rows if row['id'] not in existing]

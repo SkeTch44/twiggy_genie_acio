@@ -137,6 +137,7 @@ class DeliveryAddress(TypedDict):
     lat: NotRequired[float | None]
     lng: NotRequired[float | None]
     created_at: float
+    confirmed_at: NotRequired[float | None]
 
 
 class Order(TypedDict):

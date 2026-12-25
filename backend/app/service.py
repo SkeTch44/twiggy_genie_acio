@@ -369,10 +369,57 @@ class Store:
                'recipient_type': recipient_type, 'recipient_name': name,
                'phone': phone, 'address_line': line, 'landmark': landmark,
                'city': city, 'lat': lat, 'lng': lng,
-               'created_at': time.time()}
+               'created_at': time.time(), 'confirmed_at': None}
         with self.engine.begin() as conn:
-            conn.execute(db.addresses.insert().values(**row))
+            # Re-giving the same address in chat reuses the saved row
+            # (no duplicates) but still needs a fresh human review.
+            existing = conn.execute(select(db.addresses).where(
+                db.addresses.c.user_id == user['id'],
+                db.addresses.c.recipient_name == name,
+                db.addresses.c.phone == phone,
+                db.addresses.c.address_line == line,
+                db.addresses.c.city == city)).mappings().first()
+            if existing:
+                conn.execute(db.addresses.update().where(
+                    db.addresses.c.id == existing['id']).values(
+                        recipient_type=recipient_type, landmark=landmark,
+                        lat=lat if lat is not None else existing['lat'],
+                        lng=lng if lng is not None else existing['lng'],
+                        confirmed_at=None))
+                row = {**dict(existing), 'recipient_type': recipient_type,
+                       'landmark': landmark, 'confirmed_at': None}
+            else:
+                conn.execute(db.addresses.insert().values(**row))
         return {k: v for k, v in row.items() if k != 'user_id'}
+
+    def confirm_address(self, user, address_id):
+        """Human-in-the-loop tick: user reviewed this exact address."""
+        address = self.address_for(user, address_id)
+        if not address:
+            return {'error': 'address_not_found',
+                    'message': 'That saved address could not be found.'}
+        now = time.time()
+        with self.engine.begin() as conn:
+            conn.execute(db.addresses.update().where(
+                db.addresses.c.id == address_id,
+                db.addresses.c.user_id == user['id']).values(
+                    confirmed_at=now))
+        return {**address, 'confirmed_at': now}
+
+    def update_address(self, user, address_id, body):
+        """Edit a saved address; the edit must be reviewed again."""
+        if not self.address_for(user, address_id):
+            return {'error': 'address_not_found',
+                    'message': 'That saved address could not be found.'}
+        saved = self.create_address(user, body)
+        if 'error' in saved:
+            return saved
+        if saved['id'] != address_id:
+            with self.engine.begin() as conn:
+                conn.execute(delete(db.addresses).where(
+                    db.addresses.c.id == address_id,
+                    db.addresses.c.user_id == user['id']))
+        return saved
 
     def address_for(self, user, address_id):
         if not address_id:
@@ -801,7 +848,14 @@ def place_order(user, confirmation_id, address_id=None,
     address = store.address_for(user, address_id) if address_id else None
     if require_address and not address:
         return {'error': 'address_required',
-                'message': 'Add a delivery address before placing the order.'}
+                'message': 'Give a delivery address in chat before '
+                           'placing the order.'}
+    if require_address and not address.get('confirmed_at'):
+        # Human-in-the-loop: extracted/saved is not enough — the user
+        # must review and confirm the exact address first.
+        return {'error': 'address_confirmation_required',
+                'message': 'Please review the delivery address and '
+                           'confirm it before placing the order.'}
     if address_id and not address:
         return {'error': 'address_not_found',
                 'message': 'That saved address could not be found.'}

@@ -272,6 +272,26 @@ def create_address(body: AddressIn, authorization: str | None = Header(None)):
     return out
 
 
+@app.post('/api/addresses/{address_id}/confirm')
+def confirm_address(address_id: str,
+                    authorization: str | None = Header(None)):
+    # Human-in-the-loop review tick for a chat-given or saved address.
+    out = service.store.confirm_address(_auth(authorization), address_id)
+    if 'error' in out:
+        raise HTTPException(404, out['message'])
+    return out
+
+
+@app.put('/api/addresses/{address_id}')
+def update_address(address_id: str, body: AddressIn,
+                   authorization: str | None = Header(None)):
+    out = service.store.update_address(
+        _auth(authorization), address_id, body.model_dump())
+    if 'error' in out:
+        raise HTTPException(422, out['message'])
+    return out
+
+
 @app.post("/api/orders/place")
 def place(confirmation_id: str, address_id: str | None = None,
           authorization: str | None = Header(None)):

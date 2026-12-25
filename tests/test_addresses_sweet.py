@@ -78,8 +78,13 @@ def test_ui_place_requires_saved_address_and_snapshots_it():
     cid = service.preview_order(u)['confirmation_id']
     refused = service.place_order(u, cid, require_address=True)
     assert refused['error'] == 'address_required'
-    # Confirmation survives the refused attempt; add address and place.
+    # Confirmation survives the refused attempt; add address, review-
+    # confirm it (human-in-the-loop), then place.
     saved = service.store.create_address(u, ADDRESS)
+    unreviewed = service.place_order(u, cid, address_id=saved['id'],
+                                     require_address=True)
+    assert unreviewed['error'] == 'address_confirmation_required'
+    service.store.confirm_address(u, saved['id'])
     placed = service.place_order(u, cid, address_id=saved['id'],
                                  require_address=True)
     assert placed['delivery_address']['recipient_name'] == 'Mansi'

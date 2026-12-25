@@ -108,6 +108,7 @@ def test_address_coordinates_drive_order_eta():
     preview = service.preview_order(u)
     assert preview['distance_km'] >= 0 and preview['eta_min'] > 0
     assert validate_output('preview_order', preview) == preview
+    service.store.confirm_address(u, saved['id'])
     placed = service.place_order(u, preview['confirmation_id'],
                                  address_id=saved['id'],
                                  require_address=True)

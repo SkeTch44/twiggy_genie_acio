@@ -498,6 +498,22 @@ headless screenshot `paneer-pista-unavailable.png`. CI fix held.
 
 ---
 
+## 24. Address form burden → chat address + human review (25 Dec)
+
+User: "i will give the address in chat; before order there will be
+human in loop system where user has to review for the address." The
+form-first flow made him fill fields himself. Now the address is typed
+in chat (EN/Hinglish, self or someone else), extracted deterministically
+with an LLM fallback only for missing fields, saved, and shown back as
+a review card. Placement is gated server-side on `confirmed_at`
+("Address sahi hai" tick or typed in chat); edits in chat reset it.
+Missing phone asks only for the phone. Form is a collapsed fallback.
+Verified: extraction EN/Hinglish, missing-phone completion, confirm
+gate blocks place, edit re-review, headless signup → chat address →
+confirm → order placed. CI fix held.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs
