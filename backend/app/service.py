@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import re
 import secrets
 import time
 import uuid
@@ -12,6 +13,21 @@ from .seed import build_seed
 from .profiles import Profile
 
 ORDER_STEPS = ["placed", "preparing", "out_for_delivery", "delivered"]
+
+# Sweet/dessert intent is a hard category, not a ranking hint: asking for
+# something sweet must never surface chaat (the Pani Puri under ₹100 bug).
+DESSERT_BASES = frozenset({
+    'Gulab Jamun', 'Rasmalai', 'Chocolate Brownie', 'Fruit Custard',
+    'Peanut Chikki'})
+_SWEET_RE = re.compile(r'\b(sweet|dessert|meetha|mithaas|mithai)\b')
+
+
+def _is_sweet_query(query):
+    return bool(_SWEET_RE.search((query or '').casefold()))
+
+
+def _base_name(name):
+    return name.split(' (')[0]
 
 
 class Store:
@@ -84,6 +100,48 @@ class Store:
                 select(db.orders).where(db.orders.c.user_id == user['id'])
                 .order_by(db.orders.c.placed_at.desc())).mappings()]
 
+    # ---------- saved delivery addresses ----------
+    def list_addresses(self, user):
+        with self.engine.connect() as conn:
+            return [dict(row) for row in conn.execute(
+                select(db.addresses).where(db.addresses.c.user_id == user['id'])
+                .order_by(db.addresses.c.created_at.desc())).mappings()]
+
+    def create_address(self, user, body):
+        recipient_type = body.get('recipient_type') or 'self'
+        name = (body.get('recipient_name') or '').strip()
+        phone = re.sub(r'[\s-]', '', (body.get('phone') or '').strip())
+        line = (body.get('address_line') or '').strip()
+        landmark = (body.get('landmark') or '').strip()
+        city = (body.get('city') or user.get('city') or '').strip()
+        if recipient_type not in ('self', 'other'):
+            return {'error': 'invalid_address', 'message': 'Choose who this order is for.'}
+        if not (1 <= len(name) <= 80):
+            return {'error': 'invalid_address', 'message': 'Add the name of the person receiving it.'}
+        if not re.fullmatch(r'\+?\d{10,15}', phone):
+            return {'error': 'invalid_address', 'message': 'Add a valid phone number for delivery updates.'}
+        if not (8 <= len(line) <= 500):
+            return {'error': 'invalid_address', 'message': 'Add the full delivery address.'}
+        if len(landmark) > 200 or not (1 <= len(city) <= 80):
+            return {'error': 'invalid_address', 'message': 'Check the landmark and city.'}
+        row = {'id': 'addr_' + uuid.uuid4().hex[:16], 'user_id': user['id'],
+               'recipient_type': recipient_type, 'recipient_name': name,
+               'phone': phone, 'address_line': line, 'landmark': landmark,
+               'city': city, 'created_at': time.time()}
+        with self.engine.begin() as conn:
+            conn.execute(db.addresses.insert().values(**row))
+        return {k: v for k, v in row.items() if k != 'user_id'}
+
+    def address_for(self, user, address_id):
+        if not address_id:
+            return None
+        with self.engine.connect() as conn:
+            row = conn.execute(select(db.addresses).where(
+                db.addresses.c.id == address_id,
+                db.addresses.c.user_id == user['id'])).mappings().one_or_none()
+        return ({k: v for k, v in dict(row).items() if k != 'user_id'}
+                if row else None)
+
 
 store = Store()
 
@@ -142,6 +200,8 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
     candidates = {}
     blocked = {}
     etas = {}
+    sweet = _is_sweet_query(q)
+    nearest_dessert = None  # cheapest eligible sweet above the price cap
     price_cap = min(1_000_000 if user.get('_budget_override') else user.get('budget', 1_000_000), max_price if max_price is not None else 1_000_000)
     with store.engine.connect() as conn:
         statement = select(db.restaurants).where(db.restaurants.c.is_open.is_(True))
@@ -168,7 +228,13 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
                 # refusal instead of falsely claiming unavailability.
                 blocked[d['id']] = (d, r, reason)
                 continue
+            if sweet and _base_name(d['name']) not in DESSERT_BASES:
+                continue  # sweet means dessert only, never chaat
             if d['price'] > price_cap:
+                if sweet and (nearest_dessert is None
+                              or d['price'] < nearest_dessert['price']):
+                    nearest_dessert = {'name': d['name'], 'price': d['price'],
+                                       'restaurant': r['name']}
                 blocked[d['id']] = (d, r, f"{d['name']} at ₹{d['price']} "
                                     f"exceeds the ₹{price_cap} price limit.")
                 continue
@@ -231,10 +297,15 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
                     'recommended_dishes': recommended})
     out.sort(key=lambda r: (-best[r['id']], -r['rating'], r['eta_min'], r['id']))
     result = {'restaurants': out[:max(0, min(limit, 120))]}
+    if sweet and not result['restaurants'] and nearest_dessert:
+        # Honest empty result: name the closest sweet instead of
+        # substituting a savoury dish under the budget.
+        result['nearest_dessert'] = nearest_dessert
     blocked_query = q or (cuisine or '').strip().casefold()
     if blocked_query and blocked and not exact_restaurant:
-        ranked = retrieval.keyword_rank(
-            blocked_query, {i: (d, r) for i, (d, r, _reason) in blocked.items()})
+        blocked_pool = {i: (d, r) for i, (d, r, _reason) in blocked.items()
+                        if not sweet or _base_name(d['name']) in DESSERT_BASES}
+        ranked = retrieval.keyword_rank(blocked_query, blocked_pool)
         seen, matches = set(), []
         for i in ranked:
             d, r, reason = blocked[i]
@@ -377,7 +448,18 @@ def preview_order(user):
         return {**result, 'confirmation_id': cid, 'within_budget': True, 'budget_message': ''}
 
 
-def place_order(user, confirmation_id):
+def place_order(user, confirmation_id, address_id=None,
+                require_address=False):
+    # UI orders must name a saved delivery address (self or someone else).
+    # The MCP tool keeps its original contract and may omit it; evaluators'
+    # place_order calls are unchanged.
+    address = store.address_for(user, address_id) if address_id else None
+    if require_address and not address:
+        return {'error': 'address_required',
+                'message': 'Add a delivery address before placing the order.'}
+    if address_id and not address:
+        return {'error': 'address_not_found',
+                'message': 'That saved address could not be found.'}
     with store.transaction(user) as (conn, cart):
         conf = conn.execute(select(db.confirmations).where(db.confirmations.c.id == confirmation_id, db.confirmations.c.user_id == user['id'])).mappings().one_or_none()
         if not conf or conf['expires_at'] <= time.time() or conf['cart_version'] != cart['version']:
@@ -388,10 +470,11 @@ def place_order(user, confirmation_id):
         if result['total'] != conf['total'] or _snapshot(result) != conf['snapshot_hash']:
             return {'error': 'cart_changed', 'message': 'Preview the current cart again.'}
         oid = 'ord_' + uuid.uuid4().hex
-        conn.execute(db.orders.insert().values(id=oid, user_id=user['id'], items=result['items'], total=result['total'], status='placed', placed_at=time.time()))
+        conn.execute(db.orders.insert().values(id=oid, user_id=user['id'], items=result['items'], total=result['total'], status='placed', placed_at=time.time(), delivery_address=address))
         conn.execute(delete(db.confirmations).where(db.confirmations.c.id == confirmation_id))
         conn.execute(db.carts.update().where(db.carts.c.user_id == user['id']).values(items={}, restaurant_id=None, version=cart['version'] + 1))
-        return {'order_id': oid, 'status': 'placed', 'total': result['total']}
+        return {'order_id': oid, 'status': 'placed', 'total': result['total'],
+                'delivery_address': address}
 
 
 def _status(order):
@@ -402,7 +485,26 @@ def _status(order):
 
 
 def _order_response(order, status):
-    return {'order_id': order['id'], 'status': status, 'total': order['total'], 'items': order['items']}
+    return {'order_id': order['id'], 'status': status, 'total': order['total'],
+            'items': order['items'],
+            'delivery_address': order.get('delivery_address')}
+
+
+def attach_delivery_address(user, order_id, address_id):
+    """Snapshot a saved address onto an order placed via MCP approval.
+
+    The address is validated before placement in the runtime; this only
+    writes the snapshot, so a failure here never un-places the order.
+    """
+    address = store.address_for(user, address_id)
+    if not address:
+        return None
+    with store.engine.begin() as conn:
+        conn.execute(db.orders.update().where(
+            db.orders.c.id == order_id,
+            db.orders.c.user_id == user['id']).values(
+                delivery_address=address))
+    return address
 
 
 def order_status(user, order_id):

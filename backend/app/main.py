@@ -56,6 +56,16 @@ class ChatIn(BaseModel):
 class ApprovalIn(BaseModel):
     confirmation_id: str = Field(min_length=1, max_length=128)
     approved: Literal[True]
+    address_id: str | None = Field(default=None, max_length=128)
+
+
+class AddressIn(BaseModel):
+    recipient_type: Literal['self', 'other'] = 'self'
+    recipient_name: str = Field(min_length=1, max_length=80)
+    phone: str = Field(min_length=10, max_length=20)
+    address_line: str = Field(min_length=8, max_length=500)
+    landmark: str = Field(default='', max_length=200)
+    city: str = Field(min_length=1, max_length=80)
 
 
 def _auth(authorization: str | None):
@@ -170,9 +180,26 @@ def preview(authorization: str | None = Header(None)):
     return service.preview_order(_auth(authorization))
 
 
+@app.get('/api/addresses')
+def addresses(authorization: str | None = Header(None)):
+    return {'addresses': service.store.list_addresses(_auth(authorization))}
+
+
+@app.post('/api/addresses', status_code=201)
+def create_address(body: AddressIn, authorization: str | None = Header(None)):
+    out = service.store.create_address(_auth(authorization), body.model_dump())
+    if 'error' in out:
+        raise HTTPException(422, out['message'])
+    return out
+
+
 @app.post("/api/orders/place")
-def place(confirmation_id: str, authorization: str | None = Header(None)):
-    return service.place_order(_auth(authorization), confirmation_id)
+def place(confirmation_id: str, address_id: str | None = None,
+          authorization: str | None = Header(None)):
+    # UI placement requires a saved delivery address; the MCP place_order
+    # tool contract is unchanged for external clients/evaluators.
+    return service.place_order(_auth(authorization), confirmation_id,
+                               address_id=address_id, require_address=True)
 
 
 @app.get("/api/orders/latest")
@@ -267,8 +294,11 @@ async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(Non
 @app.post('/api/genie/approve')
 async def genie_approve(body: ApprovalIn, authorization: str | None = Header(None)):
     user = _auth(authorization)
+    if not body.address_id:
+        return {'error': 'address_required',
+                'message': 'Add a delivery address before placing the order.'}
     try:
-        return await langgraph_runtime.runtime.approve(authorization[7:].strip(), user['id'], body.confirmation_id)
+        return await langgraph_runtime.runtime.approve(authorization[7:].strip(), user['id'], body.confirmation_id, address_id=body.address_id)
     except Exception as exc:
         logging.getLogger(__name__).warning("Approval failed: %s", type(exc).__name__)
         raise HTTPException(502, "Order outcome uncertain. Check your order status before retrying.") from None

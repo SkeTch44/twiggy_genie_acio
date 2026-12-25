@@ -49,7 +49,23 @@ orders = Table('orders', metadata,
     Column('id', String, primary_key=True), Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
     Column('items', JSON, nullable=False), Column('total', Integer, nullable=False),
     Column('status', String, nullable=False), Column('placed_at', Float, nullable=False),
+    Column('delivery_address', JSON, nullable=True),
     CheckConstraint('total >= 0'))
+
+# Saved delivery addresses: order for yourself or someone else. The order
+# keeps its own snapshot, so editing/deleting a saved address later can
+# never rewrite where a placed order was delivered.
+addresses = Table('addresses', metadata,
+    Column('id', String, primary_key=True),
+    Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
+    Column('recipient_type', String, nullable=False),  # self | other
+    Column('recipient_name', String, nullable=False),
+    Column('phone', String, nullable=False),
+    Column('address_line', Text, nullable=False),
+    Column('landmark', Text, nullable=False, default=''),
+    Column('city', String, nullable=False),
+    Column('created_at', Float, nullable=False),
+    CheckConstraint("recipient_type IN ('self', 'other')"))
 
 # Genie-only persistent approval and last successful MCP receipt.
 genie_approvals = Table('genie_approvals', metadata,
@@ -91,6 +107,10 @@ def initialize(engine, restaurant_rows, dish_rows):
         for col in ('token_expires_at', 'budget_override_until'):
             if col not in user_cols:
                 conn.exec_driver_sql(f'ALTER TABLE users ADD COLUMN {col} FLOAT')
+        # v3: delivery-address snapshot on orders (addresses table itself is
+        # created by create_all above on old databases too).
+        if 'delivery_address' not in {c['name'] for c in inspect(conn).get_columns('orders')}:
+            conn.exec_driver_sql('ALTER TABLE orders ADD COLUMN delivery_address JSON')
         for table, rows in ((restaurants, restaurant_rows), (dishes, dish_rows)):
             existing = set(conn.execute(select(table.c.id)).scalars())
             missing = [row for row in rows if row['id'] not in existing]

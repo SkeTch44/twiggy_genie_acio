@@ -62,9 +62,19 @@ class BlockedMatch(TypedDict):
     reason: str
 
 
+class NearestDessert(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    name: str
+    price: int
+    restaurant: str
+
+
 class Search(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
     restaurants: list[SearchRestaurant]
+    # Sweet search with nothing in budget: cheapest eligible dessert, so
+    # the agent can say so honestly instead of substituting chaat.
+    nearest_dessert: NotRequired[NearestDessert]
     # Dishes matching the query but blocked by diet/allergen/budget, with
     # the exact reason — so a refusal can be explained, not hidden.
     blocked_matches: NotRequired[list[BlockedMatch]]
@@ -100,11 +110,24 @@ class Preview(Cart):
     budget_message: str
 
 
+class DeliveryAddress(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
+    id: str
+    recipient_type: Literal['self', 'other']
+    recipient_name: str
+    phone: str
+    address_line: str
+    landmark: str
+    city: str
+    created_at: float
+
+
 class Order(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
     order_id: str
     status: Literal['placed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']
     total: int
+    delivery_address: NotRequired[DeliveryAddress | None]
 
 
 class OrderStatus(Order):

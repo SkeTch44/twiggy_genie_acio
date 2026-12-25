@@ -401,6 +401,36 @@ brought current. CI fix deliberately not included (owner testing).
 **Verified:** 93 passed, 1 skipped (95 before, minus the 2 legacy
 tests). No data, eval results, scripts or shipped code paths removed.
 
+## 21. Budget widget removed, delivery address, sweet meant Pani Puri (25 Dec)
+
+**Problem:** local testing feedback — the "Play with your budget" slider
+widget was unwanted clutter; review had a dummy address tick (city only),
+so ordering for someone else was impossible; and asking for something
+sweet under ₹100 returned Pani Puri. Root cause of the sweet bug: the UI
+parser did not know "sweet", so the budget triggered the generic "tasty"
+browse path, where chaat legitimately ranks; the agent prompt likewise
+treated dessert synonyms as ranking hints, not a category.
+
+**Fix:** widget removed entirely (function, CSS, call). Saved delivery
+addresses (`addresses` table, `/api/addresses`): recipient type
+self/other, name, phone, address line, landmark, city; review requires a
+selected saved address before payment unlocks, the checklist tick shows
+the real address, and the order keeps an address snapshot shown on
+tracking. UI place/approve require `address_id`; the MCP `place_order`
+contract is unchanged for external clients/evaluators. Sweet/dessert/
+meetha is now a hard category filter in the service (dessert base dishes
+only, allergen filters still apply, so peanut chikki never surfaces for a
+peanut allergy), the UI parser routes it as dessert with an honest
+nearest-sweet message when nothing fits, and the agent prompt states the
+rule. Prompt re-trimmed to stay short.
+
+**Verified:** 109 tests pass, 1 skipped (6 new address/sweet tests);
+headless flow: "sweet under 100" → Fruit Custard / Peanut Chikki (no
+peanut allergy on that account) / Rasmalai / Gulab Jamun cards, no
+widget; order → address form for someone else → save → COD → tracking
+shows "Deliver to …". Screenshots `sweet-cards.png`,
+`review-address.png`. CI fix still held.
+
 ---
 
 ## Known bottlenecks we accepted

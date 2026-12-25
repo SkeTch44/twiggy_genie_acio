@@ -409,12 +409,28 @@ class GenieRuntime:
             out['latency_ms'] = round((time.monotonic() - start) * 1000)
             return out
 
-    async def approve(self, token, user_id, confirmation_id):
+    async def approve(self, token, user_id, confirmation_id,
+                      address_id=None):
         async with self.lock(user_id):
+            # The API layer requires a saved delivery address for UI
+            # approval; validate it before consuming the confirmation.
+            user = {'id': user_id}
+            address = None
+            if address_id:
+                address = await run_in_threadpool(
+                    service.store.address_for, user, address_id)
+                if not address:
+                    return {'error': 'address_required',
+                            'message': 'Add a delivery address before placing the order.'}
             preview = await run_in_threadpool(self.state.consume, user_id, confirmation_id)
             if preview is None:
                 return {'error': 'approval_required', 'message': 'Preview the order in Genie again.'}
             order = validate_output('place_order', await asyncio.wait_for(self.place(token, confirmation_id), 30))
+            if 'order_id' in order and address_id:
+                attached = await run_in_threadpool(
+                    service.attach_delivery_address, user,
+                    order['order_id'], address_id)
+                order = {**order, 'delivery_address': attached or address}
             if 'order_id' in order:
                 session = self.session_state.setdefault(user_id, {})
                 session['cart'] = {'restaurant_id': None, 'items': [],

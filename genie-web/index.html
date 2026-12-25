@@ -117,6 +117,19 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .step:first-child::after{display:none}
 .step.done{color:#171717}.step.done::before{background:var(--green)}.step.done::after{background:var(--green)}
 .step.now{color:#171717}.step.now::before{background:var(--terra);animation:pulse 1.2s infinite}
+/* ---------- delivery address ---------- */
+.addrbox{margin-top:18px;border:1px solid var(--line);border-radius:18px;padding:18px;background:#FFFEF7}
+.addrbox h4{font-family:Fraunces,Georgia,serif;font-size:20px;margin:0 0 4px}
+.addrlist{display:flex;flex-direction:column;gap:9px;margin-top:12px}
+.addropt{display:flex;gap:11px;align-items:flex-start;padding:13px 15px;border:1.5px solid var(--line);border-radius:14px;background:#fff;text-align:left;width:100%;font:inherit}
+.addropt .radio{width:22px;height:22px;border-radius:99px;border:2px solid #171717;flex:none;margin-top:1px;display:grid;place-items:center;color:transparent;font-weight:800;font-size:12px}
+.addropt.on{border-color:var(--yellow);background:#FFF8D6}
+.addropt.on .radio{background:var(--yellow);color:#111}
+.addropt b{display:block;font-size:15px}.addropt span{color:var(--muted);font-size:13.5px;line-height:1.45}
+.addrform{margin-top:14px}.addrform .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.addrform textarea{width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:13px;font:inherit;background:#fff;color:#171717;resize:vertical}
+.addrerr{color:#B3261E;font-size:13.5px;font-weight:600;min-height:18px;margin-top:8px}
+@media(max-width:760px){.addrform .grid{grid-template-columns:1fr}}
 /* ---------- composer ---------- */
 #composerWrap{padding:12px 44px 22px}
 #composer{max-width:1020px;margin:0 auto;background:var(--white);color:#111111;border-radius:26px;padding:16px 16px 12px 22px;
@@ -209,13 +222,6 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .followchips{display:flex;flex-wrap:wrap;gap:8px;align-self:flex-start;animation:msgin .35s var(--ease) both}
 .fchip{padding:9px 14px;border-radius:999px;border:1.5px solid #171717;background:#fff;font-weight:600;font-size:13.5px}
 .fchip:hover{background:var(--yellow)}
-.widget{align-self:stretch;background:#fff;border:1px solid var(--line);border-radius:22px;padding:18px 20px;box-shadow:var(--shadow-sm);animation:cardin .4s var(--ease) both}
-.widget h4{font-family:Fraunces,Georgia,serif;font-size:20px;margin:0 0 4px}
-.widget .row{display:flex;align-items:center;gap:14px;margin-top:12px}
-.widget label{font-size:13px;font-weight:700;color:var(--muted);width:92px;flex:none;text-transform:uppercase;letter-spacing:.05em}
-.widget output{font-weight:700;min-width:74px;text-align:right}
-.widget input[type=range]{flex:1;accent-color:#171717;height:28px}
-.widget .remain{margin-top:12px;background:rgba(255,212,0,.3);border-radius:12px;padding:10px 13px;font-size:14px;font-weight:600}
 .compare-wrap{overflow-x:auto;margin-top:14px;border:1px solid var(--line);border-radius:16px}
 table.compare{border-collapse:collapse;width:100%;font-size:14px;min-width:560px}
 table.compare th,table.compare td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line)}
@@ -238,7 +244,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .tl-item.done::before{background:#171717}
 .tl-item.now::before{background:var(--yellow);box-shadow:0 0 0 3px #171717;animation:pulse 1.2s infinite}
 .tl-item b{display:block;font-size:15px}.tl-item span{color:var(--muted);font-size:13px}
-@media(max-width:760px){.gallery .foodcard{flex-basis:80%}.widget .row{flex-wrap:wrap}.widget label{width:auto}}
+@media(max-width:760px){.gallery .foodcard{flex-basis:80%}}
 
 /* ---------- clean pass: whitespace, one hierarchy, less clutter ---------- */
 :root{--shadow:0 12px 32px rgba(0,0,0,.08);--shadow-sm:0 4px 16px rgba(0,0,0,.05)}
@@ -269,7 +275,6 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .foodcard .price b{font-size:21px}
 .orderbtn{padding:10px 18px;box-shadow:none}
 .card{border-radius:20px;padding:26px 28px;box-shadow:var(--shadow-sm)}
-.widget{box-shadow:none;border-radius:18px;padding:18px 20px}
 #composerWrap{padding:14px 48px 24px}
 #composer{border-radius:22px;box-shadow:var(--shadow-sm);padding:14px 14px 10px 20px}
 .cchip{background:#fff;border:1px solid var(--line);padding:7px 12px;font-weight:500}
@@ -414,7 +419,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'veg',allergens:['peanut'],city:'Delhi',budget:500},
- cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastOrder:null,busy:false,
+ cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,
  group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
  Biryani:['#F4F4F4','#171717'],Chinese:['#F1F1F1','#171717'],Desserts:['#FAFAFA','#171717'],Continental:['#F1F1F1','#171717'],
@@ -583,31 +588,6 @@ function compareTable(dishes){
  return `<div class="compare-wrap"><table class="compare"><thead><tr><th>Dish</th><th>Price</th><th>Calories</th><th>Protein</th><th>Rating</th><th>Time</th><th>Fits you</th><th></th></tr></thead>
   <tbody>${dishes.map(row).join('')}</tbody></table></div>`;
 }
-function budgetWidget(dishes,ask){
- const startBudget=Math.max(ask.budget||state.profile.budget,...dishes.map(d=>d.price||0));
- const startKcal=Math.max(ask.kcal||800,...dishes.map(d=>d.calories_kcal||0));
- const el=addHTML(`<div class="widget"><h4>Play with your budget</h4>
-  <div class="muted" style="color:var(--muted);font-size:13.5px">Slide and the tasty options above update live.</div>
-  <div class="row"><label>Budget</label><input type="range" min="100" max="${Math.max(1000,startBudget)}" step="50" value="${startBudget}" data-w="budget"><output>${money(startBudget)}</output></div>
-  <div class="row"><label>Max calories</label><input type="range" min="200" max="${Math.max(1000,startKcal)}" step="50" value="${startKcal}" data-w="kcal"><output>${startKcal} kcal</output></div>
-  <div class="remain"></div></div>`);
- const update=()=>{
-  const b=+el.querySelector('[data-w=budget]').value,k=+el.querySelector('[data-w=kcal]').value;
-  el.querySelectorAll('output')[0].textContent=money(b);
-  el.querySelectorAll('output')[1].textContent=k+' kcal';
-  const fit=dishes.filter(d=>d.price<=b&&(!d.calories_kcal||d.calories_kcal<=k));
-  const gal=document.querySelector('.gallery:last-of-type')||document.querySelector('.gallery');
-  if(gal){gal.innerHTML=(fit.length?fit:dishes).map((d,i)=>bannerHTML(d,i)).join('');bindOrderButtons(gal);
-   const dots=gal.parentElement.querySelector('.gal-dots');
-   if(dots)dots.innerHTML=(fit.length?fit:dishes).map((_,i)=>`<i class="${i===0?'on':''}"></i>`).join('');}
-  const first=fit[0];
-  el.querySelector('.remain').textContent=fit.length
-   ?`${fit.length} option${fit.length>1?'s':''} fit. Order ${first.name} (${money(first.price)}) and ${money(b-first.price)} stays in your pocket.`
-   :`Nothing fits ${money(b)} and ${k} kcal together — slide a little more.`;
- };
- el.querySelectorAll('input[type=range]').forEach(r=>r.addEventListener('input',update));
- update();return el;
-}
 function parseAsk(text){
  const t=text.toLowerCase();
  const budget=(t.match(/(?:budget(?: of)?|₹|rs\.?)\s*(\d{2,5})(?!\d)/)||t.match(/(?:under|below|within)\s+₹?\s*(\d{2,5})(?!\d)(?!\s*(?:kcal|calories|calorie|cal)\b)/)||t.match(/(\d{2,5})\s*(?:ke andar|ke ander|tak|mein|me|rupees?|rs\.?)\b/)||[])[1];
@@ -615,8 +595,9 @@ function parseAsk(text){
  const known=['paneer butter masala','pav bhaji','chole bhature','dal makhani','veg thali','hakka noodles','aloo paratha','millet khichdi','paneer tikka salad','quinoa salad','biryani','paneer','dosa','salad','dal','chole','paratha','brownie','roll','thali','noodles','khichdi','chaat','idli','vada','manchurian','rasmalai','gulab jamun','pani puri','bhel puri','jeera rice'];
  const dish=known.find(k=>t.includes(k));
  const protein=/protein/.test(t),jain=/jain/.test(t);
- return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,
-  light:/light/.test(t),query:dish||(protein?'protein':jain?'jain':/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':'')};
+ const sweet=/\b(sweet|dessert|meetha|mithaas|mithai)\b/.test(t);
+ return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,
+  light:/light/.test(t),query:dish||(sweet?'sweet':protein?'protein':jain?'jain':/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':'')};
 }
 function renderSuggestionGallery(dishes,ask={}){
  state.lastSuggestions=dishes;
@@ -629,7 +610,6 @@ function renderSuggestionGallery(dishes,ask={}){
  wrap.querySelectorAll('[data-gal]').forEach(b=>b.onclick=()=>gal.scrollBy({left:+b.dataset.gal*356,behavior:'smooth'}));
  gal.addEventListener('scroll',()=>{const i=Math.round(gal.scrollLeft/356);
   wrap.querySelectorAll('.gal-dots i').forEach((d,j)=>d.classList.toggle('on',j===i));},{passive:true});
- budgetWidget(dishes,ask);
  followChips([
   ['Compare these',()=>{const c=addHTML('<div class="card"><h3>Side by side</h3><div class="muted">Best value = most protein for your rupees.</div>'+compareTable(state.lastSuggestions)+'</div>');bindOrderButtons(c);
     followChips([['Order the first one',()=>orderDish(state.lastSuggestions[0])],['Cheaper options',()=>handleUserText('Something tasty under ₹200')],['More protein',()=>handleUserText('High protein dinner')]]);}],
@@ -642,7 +622,9 @@ async function suggestFor(text){
  const ask=parseAsk(text);setStatus('Looking for places near you…');
  let dishes=await fetchDishes({query:ask.query,limit:30,maxPrice:ask.budget});
  let unavailable=false;
- if(ask.query&&!ask.protein&&!ask.jain&&ask.query!=='tasty'){const m=dishes.filter(d=>d.name.toLowerCase().includes(ask.query));
+ const DESSERTS=['gulab jamun','rasmalai','chocolate brownie','fruit custard','peanut chikki'];
+ if(ask.sweet)dishes=dishes.filter(d=>DESSERTS.includes(d.name.split(' (')[0].toLowerCase()));
+ if(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&ask.query!=='tasty'){const m=dishes.filter(d=>d.name.toLowerCase().includes(ask.query));
   if(m.length)dishes=m;else unavailable=true;}
  if(ask.budget)dishes=dishes.filter(d=>d.price<=ask.budget);
  if(ask.kcal)dishes=dishes.filter(d=>d.calories_kcal<=ask.kcal);
@@ -651,6 +633,21 @@ async function suggestFor(text){
  else if(ask.jain&&ask.light)dishes.sort((a,b)=>(a.calories_kcal||9999)-(b.calories_kcal||9999));
  else dishes.sort((a,b)=>((b.rating||0)-(a.rating||0))||a.price-b.price);
  let note='';
+ if(ask.sweet&&!dishes.length){
+  // Honest empty: name the closest sweet, never substitute chaat.
+  const all=(await fetchDishes({query:'sweet',limit:30}))
+   .filter(d=>DESSERTS.includes(d.name.split(' (')[0].toLowerCase()))
+   .sort((a,b)=>a.price-b.price);
+  clearStatus();
+  const hing=isHinglish(text.toLowerCase());
+  if(all.length)addMsg('genie',hing
+   ?`Is budget me koi meetha nahi mil raha. Sabse paas wala meetha ${all[0].name} hai, ${money(all[0].price)} me.`
+   :`No sweet fits that budget near you. The closest sweet is ${all[0].name} at ${money(all[0].price)}.`);
+  else addMsg('genie',hing?'Yahan koi meetha available nahi hai jo aapke liye safe ho.'
+   :'No sweet that is safe for you is available near you right now.');
+  followChips([['Sweet under ₹200',()=>handleUserText('Sweet under ₹200')],
+   ['Something tasty under ₹200',()=>handleUserText('Something tasty under ₹200')]]);
+  return;}
  if(unavailable||(!dishes.length&&ask.query)){
   dishes=(await fetchDishes({query:'tasty',limit:30,maxPrice:ask.budget}))
    .filter(d=>(!ask.budget||d.price<=ask.budget)&&(!ask.kcal||d.calories_kcal<=ask.kcal)
@@ -659,13 +656,13 @@ async function suggestFor(text){
   else dishes.sort((a,b)=>((b.rating||0)-(a.rating||0))||a.price-b.price);
   dishes=dishes.slice(0,3);
   note='I couldn’t find that near you on Twiggy yet — closest tasty things I found: ';}
- const seenB=new Set();dishes=dishes.filter(d=>{const base=d.name.split(' (')[0].toLowerCase();const k=(ask.query&&!ask.protein&&!ask.jain&&ask.query!=='tasty')?base+'|'+d.restaurant_name:base;if(seenB.has(k))return false;seenB.add(k);return true;});
+ const seenB=new Set();dishes=dishes.filter(d=>{const base=d.name.split(' (')[0].toLowerCase();const k=(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&ask.query!=='tasty')?base+'|'+d.restaurant_name:base;if(seenB.has(k))return false;seenB.add(k);return true;});
  dishes=dishes.slice(0,6);clearStatus();
  if(!dishes.length){addMsg('genie','Nothing fits that exactly near you right now. Try a little more budget, or tell me another dish.');return;}
  if(note)addMsg('genie',note);
  const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
  if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push(Math.max(...dishes.map(d=>d.protein_g||0))>=15?'high in protein':'most protein available for your taste');
- if(ask.jain)bits.push('Jain friendly');
+ if(ask.jain)bits.push('Jain friendly');if(ask.sweet)bits.push('sweet');
  addMsg('genie',`Found ${dishes.length} tasty ${dishes.length===1?'option':'options'}${bits.length?' '+bits.join(', '):''} — all safe for you. Tap Order it, or just say “order it”.`);
  renderSuggestionGallery(dishes,ask);
 }
@@ -699,7 +696,7 @@ async function refreshLatestOrder(){
 function orderChips(){
  if(!state.lastOrder)return;
  followChips([
-  ['Track my order',async()=>{const o=await refreshLatestOrder();if(o){addMsg('genie',`Order ID: ${o.order_id} · Status: ${o.status.replaceAll('_',' ')} · Total ${money(o.total)}`);showTracking(o.order_id,o.total,o.method,o.items);orderChips();}}],
+  ['Track my order',async()=>{const o=await refreshLatestOrder();if(o){addMsg('genie',`Order ID: ${o.order_id} · Status: ${o.status.replaceAll('_',' ')} · Total ${money(o.total)}`);showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address);orderChips();}}],
   ['Order again',()=>reorderLast()],
   ['Something else',()=>handleUserText('Something tasty under ₹300')]]);}
 async function reorderLast(){
@@ -727,7 +724,7 @@ async function answerOrderQuestion(text){
  addMsg('genie',hing
   ?`${hypothetical?'Haan, order place karte hi live tracking order ID ke saath milegi. ':''}Aapka last order already placed hai.\nOrder ID: ${o.order_id}\n${items} · ${money(o.total)} · Status: ${o.status.replaceAll('_',' ')}`
   :`${hypothetical?'Yes — live tracking with the order ID appears as soon as you place an order. ':''}Your last order is already placed.\nOrder ID: ${o.order_id}\n${items} · ${money(o.total)} · Status: ${o.status.replaceAll('_',' ')}`);
- showTracking(o.order_id,o.total,o.method,o.items);orderChips();return true;}
+ showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address);orderChips();return true;}
 async function handleUserText(text){
  text=(text||'').trim();if(!text||state.busy)return;
  $('#threadTitle').textContent=text.length>42?text.slice(0,42).trim()+'…':text;
@@ -789,19 +786,49 @@ async function showReviewFromCart(eta){
  if(p.error){addMsg('genie',humanReason(p.message||'Your plate needs a look before ordering.'));return;}
  state.preview={...p,eta_min:eta};state.previewFromChat=false;showReview(state.preview);
 }
+function addressLine(a){
+ return `${a.recipient_name} · ${a.phone} — ${a.address_line}${a.landmark?', near '+a.landmark:''}, ${a.city}`;}
+async function loadAddresses(){
+ try{const out=await api('/api/addresses');state.addresses=out.addresses||[];}catch(e){state.addresses=[];}
+ if(!state.addresses.some(a=>a.id===state.selectedAddressId))
+  state.selectedAddressId=state.addresses[0]?.id||null;
+ return state.addresses;}
 function showReview(p){
  const budget=state.profile.budget;
  const inside=p.total<=budget;
+ const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune'];
  const el=addHTML(`<div class="card">
   <h3>Your order</h3>
-  <div class="walksteps"><div class="walkstep on">1 · Review items</div><div class="walkstep">2 · Choose payment</div><div class="walkstep">3 · Done</div></div><div class="muted">${p.eta_min?'Arrives in about '+p.eta_min+' minutes · ':''}~${p.total_calories_kcal||0} kcal in all</div>
+  <div class="walksteps"><div class="walkstep on">1 · Review items</div><div class="walkstep">2 · Address + payment</div><div class="walkstep">3 · Done</div></div><div class="muted">${p.eta_min?'Arrives in about '+p.eta_min+' minutes · ':''}~${p.total_calories_kcal||0} kcal in all</div>
   ${p.items.map(i=>`<div class="lineitem"><div><div class="nm">${i.qty} × ${esc(i.name)}</div>
    <div class="dt">~${i.calories_kcal} kcal</div></div><div>${money(i.line_total)}</div></div>`).join('')}
   <div class="totalrow"><span>Total to pay</span><span class="amt">${money(p.total)}</span></div>
   <div class="budgetline">${inside?`Inside your ${money(budget)} budget, with ${money(budget-p.total)} to spare.`:`That is ${money(p.total-budget)} over your ${money(budget)} budget — Genie will ask before going ahead.`}</div>
+  <div class="addrbox">
+   <h4>Where should we deliver?</h4>
+   <div class="muted">Order for yourself, or send it to someone else. Saved addresses stay on your account.</div>
+   <div class="addrlist" data-addrlist><div class="muted">Loading your saved addresses…</div></div>
+   <button class="pillbtn" data-addr-toggle type="button" style="margin-top:12px">+ Add a new address</button>
+   <form class="addrform" data-addrform hidden>
+    <div class="field"><label>This order is for</label><div class="seg" data-recipient>
+     <button type="button" data-v="self" class="on">Myself</button>
+     <button type="button" data-v="other">Someone else</button></div></div>
+    <div class="grid">
+     <div class="field"><label>Name</label><input data-f="recipient_name" type="text" placeholder="Who receives it?" maxlength="80" value="${esc(state.name||'')}"></div>
+     <div class="field"><label>Phone</label><input data-f="phone" type="tel" placeholder="10-digit mobile number" maxlength="20"></div>
+    </div>
+    <div class="field"><label>Full address</label><textarea data-f="address_line" rows="2" placeholder="House / flat, street, area" maxlength="500"></textarea></div>
+    <div class="grid">
+     <div class="field"><label>Landmark (optional)</label><input data-f="landmark" type="text" placeholder="Near metro, school…" maxlength="200"></div>
+     <div class="field"><label>City</label><select data-f="city">${cities.map(c=>`<option ${c===state.profile.city?'selected':''}>${c}</option>`).join('')}</select></div>
+    </div>
+    <div class="addrerr" data-addrerr></div>
+    <button class="bigbtn" type="submit">Save this address</button>
+   </form>
+  </div>
   <div class="checklist">
-   <button class="check" data-check type="button"><span class="box">✓</span>Delivery address is right — ${esc(state.profile.city)}</button>
-   <button class="check" data-check type="button"><span class="box">✓</span>I checked the items and total</button>
+   <button class="check" data-check="address" type="button"><span class="box">✓</span><span data-addrcheck>Add a delivery address above</span></button>
+   <button class="check" data-check="items" type="button"><span class="box">✓</span>I checked the items and total</button>
    <button class="check" data-check="pay" type="button"><span class="box">✓</span>Payment chosen below</button>
   </div>
   <div class="paygrid">
@@ -810,15 +837,64 @@ function showReview(p){
    <button class="payopt" data-pay="cod" disabled><span class="t">◉ Cash on Delivery</span>
     <span class="d">Pay ${money(p.total)} in cash when your food arrives.</span></button>
   </div></div>`);
- const checks=[...el.querySelectorAll('[data-check]')];
- const gate=()=>{const ready=checks.slice(0,2).every(c=>c.classList.contains('done'));
+ const checks={address:el.querySelector('[data-check="address"]'),
+  items:el.querySelector('[data-check="items"]'),
+  pay:el.querySelector('[data-check="pay"]')};
+ const selected=()=>state.addresses.find(a=>a.id===state.selectedAddressId)||null;
+ const gate=()=>{
+  const a=selected();
+  checks.address.classList.toggle('done',!!a);
+  el.querySelector('[data-addrcheck]').textContent=a
+   ?'Deliver to '+addressLine(a):'Add a delivery address above';
+  const ready=!!a&&checks.items.classList.contains('done');
   el.querySelectorAll('[data-pay]').forEach(b=>b.disabled=!ready);
   el.querySelectorAll('.walkstep')[1].classList.toggle('on',ready);};
- checks.slice(0,2).forEach(c=>c.onclick=()=>{c.classList.toggle('done');gate();});
- const choosePay=fn=>()=>{checks[2].classList.add('done');
+ const renderAddresses=()=>{
+  const box=el.querySelector('[data-addrlist]');
+  box.innerHTML=state.addresses.length?state.addresses.map(a=>
+   `<button class="addropt ${a.id===state.selectedAddressId?'on':''}" type="button" data-addr="${esc(a.id)}">
+     <span class="radio">✓</span><span><b>${a.recipient_type==='other'?'For someone else':'For me'} · ${esc(a.recipient_name)}</b>
+     <span>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)} · ${esc(a.phone)}</span></span></button>`).join('')
+   :'<div class="muted">No saved address yet — add one below, it takes a minute.</div>';
+  box.querySelectorAll('[data-addr]').forEach(b=>b.onclick=()=>{
+   state.selectedAddressId=b.dataset.addr;renderAddresses();gate();});
+  gate();};
+ const form=el.querySelector('[data-addrform]');
+ el.querySelector('[data-addr-toggle]').onclick=()=>{
+  form.hidden=!form.hidden;
+  if(!form.hidden)form.querySelector('[data-f="recipient_name"]').focus();};
+ form.querySelectorAll('[data-recipient] button').forEach(b=>b.onclick=()=>{
+  form.querySelectorAll('[data-recipient] button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  const name=form.querySelector('[data-f="recipient_name"]');
+  name.placeholder=b.dataset.v==='other'?'Their name':'Who receives it?';
+  if(b.dataset.v==='self'&&state.name&&!name.value)name.value=state.name;});
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const err=el.querySelector('[data-addrerr]');err.textContent='';
+  const get=f=>form.querySelector(`[data-f="${f}"]`).value.trim();
+  const body={recipient_type:form.querySelector('[data-recipient] .on').dataset.v,
+   recipient_name:get('recipient_name'),phone:get('phone'),
+   address_line:get('address_line'),landmark:get('landmark'),city:get('city')};
+  if(body.recipient_name.length<1){err.textContent='Add the name of the person receiving it.';return;}
+  if(!/^\+?\d{10,15}$/.test(body.phone.replace(/[\s-]/g,''))){err.textContent='Add a valid phone number for delivery updates.';return;}
+  if(body.address_line.length<8){err.textContent='Add the full delivery address.';return;}
+  try{
+   const saved=await api('/api/addresses',{method:'POST',body:JSON.stringify(body)});
+   state.addresses=[saved,...state.addresses.filter(a=>a.id!==saved.id)];
+   state.selectedAddressId=saved.id;form.hidden=true;renderAddresses();
+   toast('Address saved to your account.');
+  }catch(ex){err.textContent=cleanReply(ex.message);}};
+ checks.items.onclick=()=>{checks.items.classList.toggle('done');gate();};
+ checks.address.onclick=()=>{el.querySelector('.addrbox').scrollIntoView({behavior:'smooth',block:'center'});};
+ const choosePay=fn=>()=>{if(!selected()){toast('Add a delivery address first.');return;}
+  checks.pay.classList.add('done');
   el.querySelectorAll('.walkstep').forEach((w,i)=>w.classList.toggle('on',i===2));fn();};
  el.querySelector('[data-pay="cod"]').onclick=choosePay(()=>placeOrder('cod',el));
  el.querySelector('[data-pay="qr"]').onclick=choosePay(()=>showQR(p,el));
+ loadAddresses().then(()=>{renderAddresses();
+  if(!state.addresses.length)form.hidden=false;});
+ gate();
 }
 function drawDemoQR(canvas,text){
  const n=29,s=canvas.width/n,ctx=canvas.getContext('2d');
@@ -846,35 +922,38 @@ function showQR(p,reviewEl){
  $('#paidBtn').onclick=()=>{closeOverlays();placeOrder('qr',reviewEl);};
 }
 async function placeOrder(method,reviewEl){
- if(!state.preview||state.busy)return;state.busy=true;
+ if(!state.preview||state.busy)return;
+ if(!state.selectedAddressId){toast('Add a delivery address first.');return;}
+ state.busy=true;
  try{
   setStatus('Placing your order…');
   let out;
   if(state.previewFromChat)
-   out=await api('/api/genie/approve',{method:'POST',body:JSON.stringify({confirmation_id:state.preview.confirmation_id,approved:true})});
+   out=await api('/api/genie/approve',{method:'POST',body:JSON.stringify({confirmation_id:state.preview.confirmation_id,approved:true,address_id:state.selectedAddressId})});
   else
-   out=await api('/api/orders/place?confirmation_id='+encodeURIComponent(state.preview.confirmation_id),{method:'POST'});
+   out=await api('/api/orders/place?confirmation_id='+encodeURIComponent(state.preview.confirmation_id)+'&address_id='+encodeURIComponent(state.selectedAddressId),{method:'POST'});
   clearStatus();
   if(out.error){addMsg('genie',humanReason(out.message||'The order did not go through. Your plate is unchanged.'));return;}
   const total=out.total??state.preview.total;
   const items=state.preview.items||[];
-  state.lastOrder={order_id:out.order_id,total,method,items,status:out.status||'placed'};
+  state.lastOrder={order_id:out.order_id,total,method,items,status:out.status||'placed',delivery_address:out.delivery_address||state.addresses.find(a=>a.id===state.selectedAddressId)||null};
   state.preview=null;state.lastSuggestions=[];
   reviewEl?.querySelectorAll('button').forEach(b=>b.disabled=true);
   addMsg('genie',method==='qr'
    ?`Paid by QR (demo) — ${money(total)}. Order ID: ${out.order_id}. Your food is being made.`
    :`Order placed. Order ID: ${out.order_id}. Please keep ${money(total)} ready in cash when it arrives.`);
-  await refreshCart();showTracking(out.order_id,total,method,items);orderChips();
+  await refreshCart();showTracking(out.order_id,total,method,items,state.lastOrder.delivery_address);orderChips();
  }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
  finally{state.busy=false;}
 }
-function showTracking(orderId,total,method,items=[]){
+function showTracking(orderId,total,method,items=[],address=null){
  const steps=['placed','preparing','out_for_delivery','delivered'];
  const labels=['Order placed','Being made','On the way','Delivered'];
  const el=addHTML(`<div class="card"><h3>Your food is on its way</h3>
   <div style="font-size:18px;font-weight:800;margin:6px 0">Order ID: ${esc(orderId)}</div>
   ${items.length?`<div>${items.map(i=>`${i.qty} × ${esc(i.name)}`).join(', ')}</div>`:''}
   <div class="muted">${method==='qr'?'Paid by QR (demo)':'Cash on delivery'} · ${money(total)} · Live tracking</div>
+  ${address?`<div style="margin-top:10px"><b>Deliver to ${esc(address.recipient_name)}</b><div class="muted">${esc(address.address_line)}${address.landmark?', near '+esc(address.landmark):''}, ${esc(address.city)} · ${esc(address.phone)}</div></div>`:''}
   <div class="timeline">${labels.map((l,i)=>{const t=new Date(Date.now()+[0,8,22,35][i]*60000);
    return `<div class="tl-item ${i===0?'now':''}"><b>${l}</b><span>${i===0?'Just now':'Around '+t.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}</span></div>`;}).join('')}</div></div>`);
  const paint=status=>{const idx=Math.max(0,steps.indexOf(status));
