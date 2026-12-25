@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import agent, service, auth, langgraph_runtime
+from . import service, auth, langgraph_runtime
 from .profiles import Profile
 from typing import Literal
 from pathlib import Path
@@ -37,7 +37,6 @@ async def _lifespan(app):
     except RuntimeError:
         yield
 app = FastAPI(title="Twiggy Genie", lifespan=_lifespan)
-_sessions = {}
 
 
 class LoginIn(BaseModel):
@@ -248,16 +247,6 @@ async def genie_approve(body: ApprovalIn, authorization: str | None = Header(Non
         raise HTTPException(502, "Order outcome uncertain. Check your order status before retrying.") from None
 
 
-@app.post('/api/dev/legacy-chat')
-def legacy_chat(body: ChatIn, authorization: str | None = Header(None)):
-    user = _auth(authorization)
-    if os.getenv('ENABLE_LEGACY_GENIE') != '1':
-        raise HTTPException(503, 'Legacy chat is disabled')
-    session = _sessions.setdefault(user['id'], {'pending_confirmation': None, 'last_order': None})
-    out = agent.chat(user, body.message, session)
-    if 'Order placed' in out['reply']:
-        session['last_order'] = out['reply'].split('ID ')[1].split(',')[0]
-    return out
 
 
 @app.get('/api/orders/{order_id}/track')

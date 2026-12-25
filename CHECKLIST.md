@@ -1,4 +1,4 @@
-# Twiggy Genie — build checklist (updated 23 Dec 2026)
+# Twiggy Genie — build checklist (updated 25 Dec 2026)
 
 ## Phase 1 — Data Engineering
 - [x] Original dataset ingestion
@@ -46,20 +46,20 @@
 ## Phase 4 — Hybrid RAG
 - [x] Metadata-constrained retrieval
 - [x] Keyword search baseline
-- [ ] PostgreSQL full-text search
-- [ ] Sentence Transformer integration
-- [ ] Embedding generation script
-- [ ] pgvector integration
+- [x] PostgreSQL full-text search (when on Postgres)
+- [x] Gemini embedding API integration (gemini-embedding-001, 768 dims; replaced local MiniLM)
+- [x] Embedding generation script (scripts/generate_embeddings.py, resumable)
+- [x] pgvector integration (hybrid built, ships off until index built)
 - [x] Reciprocal Rank Fusion
 - [x] Exact dish and restaurant lookup
 - [x] Prompt injection data exclusion
 - [x] Keyword retrieval benchmark
 - [ ] Generate 3,000 actual embeddings
-- [ ] Semantic retrieval verification
+- [x] Semantic retrieval smoke verification (real-key embed, sane ranking)
 - [ ] Hybrid RAG comparative evaluation
 
 ## Phase 5 — LangGraph Agent
-- [x] Google LangGraph agent factory
+- [x] LangGraph agent factory
 - [x] Gemini model configuration
 - [x] LangGraph StateGraph
 - [x] langchain-mcp-adapters MultiServerMCPClient
@@ -91,9 +91,10 @@
 - [ ] Token-by-token text streaming
 
 ## Phase 7 — Frontend Engineering
-- [x] Basic HTML development interface
-- [x] React + TypeScript application (frontend-react/, Vite)
-- [x] Tailwind CSS (frontend-react)
+- [x] Genie web app (genie-web/, single page, white+yellow, G-swirl logo)
+- [x] Login / create-account gate before chat (taste saved to account)
+- [x] Dynamic response layouts (gallery, compare table, sliders, follow-up chips)
+- [x] Photos for all 46 base dishes
 - [x] Responsive UI
 - [x] Signup and login interface
 - [x] User profile interface
@@ -101,11 +102,11 @@
 - [x] Live cart panel (with calorie total)
 - [x] Tool execution visualization
 - [x] Order approval interface
-- [x] Order tracking interface (SSE push, both UIs)
+- [x] Order tracking interface (SSE push, timeline)
 - [x] Persistent frontend authentication
 
 ## Phase 8 — Evaluation & Observability
-- [x] Pytest regression suite (69 passing)
+- [x] Pytest regression suite (93 passing, 1 skipped)
 - [x] Dataset integrity tests
 - [x] Guardrail unit tests
 - [x] Retrieval baseline evaluation
@@ -138,7 +139,7 @@
 
 ## Bonus Features
 - [x] Hinglish ordering (replies in Hinglish when user writes Hinglish)
-- [x] Voice ordering (Web Speech API input in both UIs)
+- [x] Voice ordering (Web Speech API input)
 - [x] Live order tracking push events (SSE /api/orders/{id}/track)
 - [x] Group ordering (shared link, per-friend guardrails)
 - [x] Calorie-aware recommendations (data/calories.json, INDB/ICMR-NIN)

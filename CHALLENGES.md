@@ -382,6 +382,25 @@ in Delhi/Pune menus (15, 29), no dessert dish in Mumbai/Hyderabad menus
 offers alternatives instead of substituting silently. H6 calorie
 Hinglish flaked this run (passed before).
 
+## 20. Cleanup: dead code + stale docs (25 Dec 2026)
+
+**Problem:** the repo still carried the unused React frontend, the
+rule-based legacy Genie (`backend/app/agent.py` + `/api/dev/legacy-chat`
++ its diagnostic eval runner), a redundant `requirements-rag.txt`, and
+phase-log docs claiming MCP/agent work was "not yet verified" long
+after it shipped. Judges read the repo; stale claims cost trust.
+
+**Fix:** removed `frontend-react/`, the legacy agent/route/runner and
+its two tests, `requirements-rag.txt` (embeddings ship in
+`requirements-agent.txt`), local `twiggy.db`/`__pycache__` (already
+gitignored), and stale `.env.example` variables. README rewritten as
+the shipped product, ARCHITECTURE.md replaced with current diagrams
+(LangGraph, 46 photos, 36/40 evals), CHECKLIST/AI_USAGE_LOG/DEPLOY
+brought current. CI fix deliberately not included (owner testing).
+
+**Verified:** 93 passed, 1 skipped (95 before, minus the 2 legacy
+tests). No data, eval results, scripts or shipped code paths removed.
+
 ---
 
 ## Known bottlenecks we accepted
