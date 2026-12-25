@@ -64,6 +64,7 @@ addresses = Table('addresses', metadata,
     Column('address_line', Text, nullable=False),
     Column('landmark', Text, nullable=False, default=''),
     Column('city', String, nullable=False),
+    Column('lat', Float, nullable=True), Column('lng', Float, nullable=True),
     Column('created_at', Float, nullable=False),
     CheckConstraint("recipient_type IN ('self', 'other')"))
 
@@ -111,6 +112,12 @@ def initialize(engine, restaurant_rows, dish_rows):
         # created by create_all above on old databases too).
         if 'delivery_address' not in {c['name'] for c in inspect(conn).get_columns('orders')}:
             conn.exec_driver_sql('ALTER TABLE orders ADD COLUMN delivery_address JSON')
+        # v4: optional pinned coordinates on saved addresses, so delivery
+        # distance/ETA can be computed from the actual drop point.
+        addr_cols = {c['name'] for c in inspect(conn).get_columns('addresses')}
+        for col in ('lat', 'lng'):
+            if col not in addr_cols:
+                conn.exec_driver_sql(f'ALTER TABLE addresses ADD COLUMN {col} FLOAT')
         for table, rows in ((restaurants, restaurant_rows), (dishes, dish_rows)):
             existing = set(conn.execute(select(table.c.id)).scalars())
             missing = [row for row in rows if row['id'] not in existing]

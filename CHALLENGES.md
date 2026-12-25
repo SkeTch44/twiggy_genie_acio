@@ -433,6 +433,32 @@ shows "Deliver to …". Screenshots `sweet-cards.png`,
 
 ---
 
+## 22. Distance + ETA from current location (25 Dec)
+
+**Problem:** ETA existed as a simulator number from the city centre;
+the user's actual location never entered the calculation, cards hid
+distance, and tracking times were fixed offsets.
+
+**Fix:** single server-side formula in `service.py` — haversine
+distance, ride at 22 km/h + 5-minute buffer + prep. Origin priority:
+browser geolocation / explicit `lat`/`lng` (REST + MCP search/menu,
+additive params) → profile location → city-centre fallback with honest
+UI wording. Agent tool wrapper injects coordinates server-side (model
+never supplies them); search cache scope includes rounded location.
+Saved addresses gained optional pinned coordinates (migration v4);
+preview/order-status/latest report distance, travel, ETA, remaining
+minutes and estimated delivery time from the drop point. Cards,
+compare table, review and tracking timeline show "x km away · ~y min".
+Restaurant coordinates are simulated dataset points, labelled as such
+in README — not real addresses.
+
+**Verified:** new `tests/test_distance_eta.py` (haversine known pair,
+ETA formula, explicit/profile/fallback origins, API validation,
+address-pinned order ETA, UI geolocation presence); headless screenshot
+with mocked geolocation `distance-eta-cards.png`. CI fix still held.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

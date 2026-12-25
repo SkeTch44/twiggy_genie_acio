@@ -311,6 +311,9 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .auth-note{text-align:center;color:var(--muted);font-size:12.5px;margin-top:16px;line-height:1.5}
 .logoutbtn{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:9px 8px;border-radius:10px;font-size:14px;font-weight:500;color:var(--muted)}
 .logoutbtn:hover{background:#F7F7F7;color:#171717}
+.locbtn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:9px 8px;border-radius:10px;font-size:14px;font-weight:600;color:#171717}
+.locbtn:hover{background:#FFF3BF}
+.locstatus{font-size:12.5px;color:var(--muted);padding:0 8px 8px;line-height:1.45}
 .account-line{font-size:12.5px;color:var(--muted);padding:2px 8px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 @media (prefers-reduced-motion:reduce){
@@ -336,6 +339,10 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
  <div class="rail-card">
   <div class="account-line" id="accountLine"></div>
   <button class="logoutbtn" id="logoutBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</button>
+ </div>
+ <div class="rail-card">
+  <button class="locbtn" id="locBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>Use my location</button>
+  <div class="locstatus" id="locStatus">Distance and time use your city centre until you share location.</div>
  </div>
  <div class="taste-card">
   <h4>My taste</h4>
@@ -420,7 +427,8 @@ const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'veg',allergens:['peanut'],city:'Delhi',budget:500},
  cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,
- group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false};
+ group:new URLSearchParams(location.search).get('group')||null,groupHost:false,started:false,
+ location:JSON.parse(localStorage.getItem('twiggy_location')||'null')};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
  Biryani:['#F4F4F4','#171717'],Chinese:['#F1F1F1','#171717'],Desserts:['#FAFAFA','#171717'],Continental:['#F1F1F1','#171717'],
  'Street Food':['#F7F7F7','#171717'],Healthy:['#EFEFEF','#171717'],Mughlai:['#F4F4F4','#171717'],default:['#F1F1F1','#171717']};
@@ -448,7 +456,8 @@ async function api(path,opts={},retry=1){
 async function ensureToken(){
  if(!state.token||!state.account)throw new Error('Please log in first.');
  const p=await api('/api/profile');
- if(p&&p.diet){state.profile={diet:p.diet,allergens:p.allergens||[],city:p.city||'Delhi',budget:p.budget||500};state.name=p.name||state.name;}
+ if(p&&p.diet){state.profile={diet:p.diet,allergens:p.allergens||[],city:p.city||'Delhi',budget:p.budget||500};state.name=p.name||state.name;
+  if(p.lat!=null&&p.lng!=null&&!state.location)state.location={lat:p.lat,lng:p.lng};}
 }
 function safeText(){
  const a=state.profile.allergens||[];
@@ -462,6 +471,46 @@ function refreshHeader(){
  const al=$('#accountLine');if(al)al.textContent=state.name?('Signed in as '+state.name):(state.email?'Signed in as '+state.email:'');
  const n=(state.cart?.items||[]).reduce((s,i)=>s+i.qty,0);const c=$('#cartCount');
  if(c&&c.textContent!=String(n))c.textContent=n;}
+/* ---------- current location: distance + ETA origin ---------- */
+function locParams(){return state.location?{lat:String(state.location.lat),lng:String(state.location.lng)}:{};}
+function refreshLocationStatus(){
+ const el=$('#locStatus');if(!el)return;
+ el.textContent=state.location
+  ?'Using your current location for distance and delivery time.'
+  :'Distance and time use your city centre until you share location.';}
+function requestLocation(onDone){
+ if(!navigator.geolocation){toast('Location is not supported in this browser. Using your city centre instead.');onDone&&onDone(null);return;}
+ toast('Finding your location…');
+ navigator.geolocation.getCurrentPosition(async pos=>{
+  state.location={lat:pos.coords.latitude,lng:pos.coords.longitude};
+  localStorage.setItem('twiggy_location',JSON.stringify(state.location));
+  refreshLocationStatus();
+  toast('Location on. Distances and times now use where you are.');
+  // Save to profile so chat search and future visits keep the origin.
+  try{await api('/api/profile',{method:'PUT',body:JSON.stringify(
+   {name:state.name||'',...state.profile,lat:state.location.lat,lng:state.location.lng})});}catch(e){}
+  if(state.started&&state.lastSuggestions.length){
+   const dishes=await fetchDishes({query:'tasty',limit:30});
+   if(dishes.length)renderSuggestionGallery(dishes.slice(0,6),{});}
+  else if(!state.started){showcase=await fetchDishes({limit:20});
+   const seenS=new Set();showcase=showcase.filter(d=>{const k=d.name.split(' (')[0].toLowerCase();
+    if(seenS.has(k))return false;seenS.add(k);return true;}).slice(0,9);
+   showIdx=0;renderShowcase();}
+  onDone&&onDone(state.location);
+ },()=>{
+  refreshLocationStatus();
+  toast('Location permission denied. No problem — distance uses your city centre.');
+  onDone&&onDone(null);
+ },{enableHighAccuracy:false,timeout:10000,maximumAge:300000});}
+function haversineKm(lat1,lng1,lat2,lng2){
+ const rad=x=>x*Math.PI/180,a=rad(lat1),b=rad(lat2);
+ const h=Math.sin((b-a)/2)**2+Math.cos(a)*Math.cos(b)*Math.sin(rad(lng2-lng1)/2)**2;
+ return 6371*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));}
+function etaFrom(distanceKm,prepMinutes){
+ return (prepMinutes||0)+Math.ceil(distanceKm/22*60)+5;}
+function distanceText(d){
+ if(d.distance_km==null)return d.eta_min?'~'+d.eta_min+' min':'';
+ return Number(d.distance_km).toFixed(1)+' km away'+(d.eta_min?' · ~'+d.eta_min+' min':'');}
 /* ---------- banners ---------- */
 function artFor(dish){const c=CUISINE_ART[dish.cuisine]||CUISINE_ART.default;
  return `background:linear-gradient(140deg,${c[0]},${c[1]})`;}
@@ -513,7 +562,7 @@ function bannerHTML(d,idx=0){
    ${d.rating?`<span class="spec">★ ${Number(d.rating).toFixed(1)}</span>`:''}</div>
   <div class="meta">
    <div class="dishname">${esc(d.name)}</div>
-   <div class="from">${esc(d.restaurant_name||'')}${d.eta_min?' · '+d.eta_min+' min':''} · ${veg}${d.jain_friendly?' · Jain':''}</div>
+   <div class="from">${esc(d.restaurant_name||'')}${distanceText(d)?' · '+distanceText(d):''} · ${veg}${d.jain_friendly?' · Jain':''}</div>
    <div class="foot"><button class="orderbtn" type="button" data-order="${esc(d.id)}">Order it</button>
     <div class="price">from <b>${money(d.price)}</b></div></div>
   </div></article>`;
@@ -527,7 +576,7 @@ function flatten(res){
 }
 async function fetchDishes({query='',limit=10,maxPrice=null}={}){
  await ensureToken();
- const q=new URLSearchParams({query,limit:String(limit),city:state.profile.city});
+ const q=new URLSearchParams({query,limit:String(limit),city:state.profile.city,...locParams()});
  if(maxPrice)q.set('max_price',String(maxPrice));
  return flatten(await api('/api/restaurants?'+q));
 }
@@ -582,10 +631,10 @@ function compareTable(dishes){
  const best=dishes.reduce((a,d)=>((d.protein_g||0)/Math.max(1,d.price)>(a.protein_g||0)/Math.max(1,a.price)?d:a),dishes[0]);
  const row=d=>`<tr class="${d===best?'best':''}"><td><b>${esc(d.name)}</b>${d===best?'<span class="besttag">Best value</span>':''}<br><span style="color:var(--muted)">${esc(d.restaurant_name||'')}</span></td>
   <td>${money(d.price)}</td><td>${d.calories_kcal??'—'} kcal</td><td>${d.protein_g??'—'}g</td>
-  <td>${d.rating?'★ '+Number(d.rating).toFixed(1):'—'}</td><td>${d.eta_min?d.eta_min+' min':'—'}</td>
+  <td>${d.rating?'★ '+Number(d.rating).toFixed(1):'—'}</td><td>${distanceText(d)||'—'}</td>
   <td>${d.jain_friendly?'Jain friendly':'Safe for you'}</td>
   <td><button class="orderbtn" type="button" data-order="${esc(d.id)}" style="padding:8px 14px">Order it</button></td></tr>`;
- return `<div class="compare-wrap"><table class="compare"><thead><tr><th>Dish</th><th>Price</th><th>Calories</th><th>Protein</th><th>Rating</th><th>Time</th><th>Fits you</th><th></th></tr></thead>
+ return `<div class="compare-wrap"><table class="compare"><thead><tr><th>Dish</th><th>Price</th><th>Calories</th><th>Protein</th><th>Rating</th><th>Distance · time</th><th>Fits you</th><th></th></tr></thead>
   <tbody>${dishes.map(row).join('')}</tbody></table></div>`;
 }
 function parseAsk(text){
@@ -671,7 +720,7 @@ async function streamChat(message){
  let r;
  try{r=await fetch('/api/genie/chat/stream',{method:'POST',
   headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},
-  body:JSON.stringify({message})});}
+  body:JSON.stringify({message,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});}
  catch(e){throw new Error('Could not reach Genie just now. Check your connection and try again — or tap a chip below.');}
  if(!r.ok||!r.body)throw new Error('Genie is unavailable right now. Your plate is safe — try again in a moment.');
  const reader=r.body.getReader(),dec=new TextDecoder();let buf='',final=null;
@@ -696,7 +745,7 @@ async function refreshLatestOrder(){
 function orderChips(){
  if(!state.lastOrder)return;
  followChips([
-  ['Track my order',async()=>{const o=await refreshLatestOrder();if(o){addMsg('genie',`Order ID: ${o.order_id} · Status: ${o.status.replaceAll('_',' ')} · Total ${money(o.total)}`);showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address);orderChips();}}],
+  ['Track my order',async()=>{const o=await refreshLatestOrder();if(o){addMsg('genie',`Order ID: ${o.order_id} · Status: ${o.status.replaceAll('_',' ')} · Total ${money(o.total)}`);showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address,o);orderChips();}}],
   ['Order again',()=>reorderLast()],
   ['Something else',()=>handleUserText('Something tasty under ₹300')]]);}
 async function reorderLast(){
@@ -724,7 +773,7 @@ async function answerOrderQuestion(text){
  addMsg('genie',hing
   ?`${hypothetical?'Haan, order place karte hi live tracking order ID ke saath milegi. ':''}Aapka last order already placed hai.\nOrder ID: ${o.order_id}\n${items} · ${money(o.total)} · Status: ${o.status.replaceAll('_',' ')}`
   :`${hypothetical?'Yes — live tracking with the order ID appears as soon as you place an order. ':''}Your last order is already placed.\nOrder ID: ${o.order_id}\n${items} · ${money(o.total)} · Status: ${o.status.replaceAll('_',' ')}`);
- showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address);orderChips();return true;}
+ showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address,o);orderChips();return true;}
 async function handleUserText(text){
  text=(text||'').trim();if(!text||state.busy)return;
  $('#threadTitle').textContent=text.length>42?text.slice(0,42).trim()+'…':text;
@@ -777,14 +826,16 @@ async function orderDish(dish){
   if(out.error){addMsg('genie',humanReason(out.message||'That dish is not safe for your plate, so I did not add it.'));return;}
   state.cart=out;refreshHeader();
   addMsg('genie',`Added ${dish.name} from ${dish.restaurant_name||'the kitchen'}. Here is your review:`);
-  await showReviewFromCart(dish.eta_min);
+  await showReviewFromCart(dish);
  }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
  finally{state.busy=false;}
 }
-async function showReviewFromCart(eta){
+async function showReviewFromCart(dish=null){
  const p=await api('/api/orders/preview',{method:'POST'});
  if(p.error){addMsg('genie',humanReason(p.message||'Your plate needs a look before ordering.'));return;}
- state.preview={...p,eta_min:eta};state.previewFromChat=false;showReview(state.preview);
+ state.preview={...p,eta_min:p.eta_min??dish?.eta_min,
+  distance_km:p.distance_km??dish?.distance_km};
+ state.previewFromChat=false;showReview(state.preview);
 }
 function addressLine(a){
  return `${a.recipient_name} · ${a.phone} — ${a.address_line}${a.landmark?', near '+a.landmark:''}, ${a.city}`;}
@@ -799,7 +850,7 @@ function showReview(p){
  const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune'];
  const el=addHTML(`<div class="card">
   <h3>Your order</h3>
-  <div class="walksteps"><div class="walkstep on">1 · Review items</div><div class="walkstep">2 · Address + payment</div><div class="walkstep">3 · Done</div></div><div class="muted">${p.eta_min?'Arrives in about '+p.eta_min+' minutes · ':''}~${p.total_calories_kcal||0} kcal in all</div>
+  <div class="walksteps"><div class="walkstep on">1 · Review items</div><div class="walkstep">2 · Address + payment</div><div class="walkstep">3 · Done</div></div><div class="muted" data-etaline>${p.restaurant_name?esc(p.restaurant_name)+' · ':''}${distanceText(p)?distanceText(p)+' · ':''}~${p.total_calories_kcal||0} kcal in all</div>
   ${p.items.map(i=>`<div class="lineitem"><div><div class="nm">${i.qty} × ${esc(i.name)}</div>
    <div class="dt">~${i.calories_kcal} kcal</div></div><div>${money(i.line_total)}</div></div>`).join('')}
   <div class="totalrow"><span>Total to pay</span><span class="amt">${money(p.total)}</span></div>
@@ -822,6 +873,8 @@ function showReview(p){
      <div class="field"><label>Landmark (optional)</label><input data-f="landmark" type="text" placeholder="Near metro, school…" maxlength="200"></div>
      <div class="field"><label>City</label><select data-f="city">${cities.map(c=>`<option ${c===state.profile.city?'selected':''}>${c}</option>`).join('')}</select></div>
     </div>
+    <button class="pillbtn" data-addr-loc type="button" style="margin:4px 0 10px">◎ Use my current location for delivery time</button>
+    <div class="muted" data-addr-locnote style="margin-bottom:10px">Optional. Pins this address so distance and ETA use the exact drop point.</div>
     <div class="addrerr" data-addrerr></div>
     <button class="bigbtn" type="submit">Save this address</button>
    </form>
@@ -846,6 +899,15 @@ function showReview(p){
   checks.address.classList.toggle('done',!!a);
   el.querySelector('[data-addrcheck]').textContent=a
    ?'Deliver to '+addressLine(a):'Add a delivery address above';
+  const etaLine=el.querySelector('[data-etaline]');
+  if(etaLine){
+   let dist=p.distance_km,eta=p.eta_min;
+   if(a&&a.lat!=null&&p.restaurant_lat!=null){
+    dist=haversineKm(a.lat,a.lng,p.restaurant_lat,p.restaurant_lng);
+    eta=etaFrom(dist,p.prep_minutes||0);}
+   etaLine.textContent=(p.restaurant_name?p.restaurant_name+' · ':'')
+    +(dist!=null?Number(dist).toFixed(1)+' km away · ~'+eta+' min · ':'')
+    +'~'+(p.total_calories_kcal||0)+' kcal in all';}
   const ready=!!a&&checks.items.classList.contains('done');
   el.querySelectorAll('[data-pay]').forEach(b=>b.disabled=!ready);
   el.querySelectorAll('.walkstep')[1].classList.toggle('on',ready);};
@@ -854,12 +916,19 @@ function showReview(p){
   box.innerHTML=state.addresses.length?state.addresses.map(a=>
    `<button class="addropt ${a.id===state.selectedAddressId?'on':''}" type="button" data-addr="${esc(a.id)}">
      <span class="radio">✓</span><span><b>${a.recipient_type==='other'?'For someone else':'For me'} · ${esc(a.recipient_name)}</b>
-     <span>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)} · ${esc(a.phone)}</span></span></button>`).join('')
+     <span>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)} · ${esc(a.phone)}${a.lat!=null?' · location pinned':''}</span></span></button>`).join('')
    :'<div class="muted">No saved address yet — add one below, it takes a minute.</div>';
   box.querySelectorAll('[data-addr]').forEach(b=>b.onclick=()=>{
    state.selectedAddressId=b.dataset.addr;renderAddresses();gate();});
   gate();};
  const form=el.querySelector('[data-addrform]');
+ let pinnedLocation=null;
+ form.querySelector('[data-addr-loc]').onclick=()=>{
+  requestLocation(loc=>{
+   pinnedLocation=loc;
+   form.querySelector('[data-addr-locnote]').textContent=loc
+    ?'Location pinned for this address. Delivery time will use this exact point.'
+    :'No location pinned. Delivery time will use your city centre.';});};
  el.querySelector('[data-addr-toggle]').onclick=()=>{
   form.hidden=!form.hidden;
   if(!form.hidden)form.querySelector('[data-f="recipient_name"]').focus();};
@@ -875,7 +944,8 @@ function showReview(p){
   const get=f=>form.querySelector(`[data-f="${f}"]`).value.trim();
   const body={recipient_type:form.querySelector('[data-recipient] .on').dataset.v,
    recipient_name:get('recipient_name'),phone:get('phone'),
-   address_line:get('address_line'),landmark:get('landmark'),city:get('city')};
+   address_line:get('address_line'),landmark:get('landmark'),city:get('city'),
+   ...(pinnedLocation?{lat:pinnedLocation.lat,lng:pinnedLocation.lng}:{})};
   if(body.recipient_name.length<1){err.textContent='Add the name of the person receiving it.';return;}
   if(!/^\+?\d{10,15}$/.test(body.phone.replace(/[\s-]/g,''))){err.textContent='Add a valid phone number for delivery updates.';return;}
   if(body.address_line.length<8){err.textContent='Add the full delivery address.';return;}
@@ -936,27 +1006,40 @@ async function placeOrder(method,reviewEl){
   if(out.error){addMsg('genie',humanReason(out.message||'The order did not go through. Your plate is unchanged.'));return;}
   const total=out.total??state.preview.total;
   const items=state.preview.items||[];
-  state.lastOrder={order_id:out.order_id,total,method,items,status:out.status||'placed',delivery_address:out.delivery_address||state.addresses.find(a=>a.id===state.selectedAddressId)||null};
+  state.lastOrder={order_id:out.order_id,total,method,items,status:out.status||'placed',
+   delivery_address:out.delivery_address||state.addresses.find(a=>a.id===state.selectedAddressId)||null,
+   restaurant_name:out.restaurant_name,distance_km:out.distance_km,
+   eta_min:out.eta_min,remaining_eta_min:out.remaining_eta_min,
+   estimated_delivery_at:out.estimated_delivery_at};
   state.preview=null;state.lastSuggestions=[];
   reviewEl?.querySelectorAll('button').forEach(b=>b.disabled=true);
   addMsg('genie',method==='qr'
    ?`Paid by QR (demo) — ${money(total)}. Order ID: ${out.order_id}. Your food is being made.`
    :`Order placed. Order ID: ${out.order_id}. Please keep ${money(total)} ready in cash when it arrives.`);
-  await refreshCart();showTracking(out.order_id,total,method,items,state.lastOrder.delivery_address);orderChips();
+  await refreshCart();showTracking(out.order_id,total,method,items,state.lastOrder.delivery_address,state.lastOrder);orderChips();
  }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
  finally{state.busy=false;}
 }
-function showTracking(orderId,total,method,items=[],address=null){
+function showTracking(orderId,total,method,items=[],address=null,estimate=null){
  const steps=['placed','preparing','out_for_delivery','delivered'];
  const labels=['Order placed','Being made','On the way','Delivered'];
  const el=addHTML(`<div class="card"><h3>Your food is on its way</h3>
   <div style="font-size:18px;font-weight:800;margin:6px 0">Order ID: ${esc(orderId)}</div>
   ${items.length?`<div>${items.map(i=>`${i.qty} × ${esc(i.name)}`).join(', ')}</div>`:''}
   <div class="muted">${method==='qr'?'Paid by QR (demo)':'Cash on delivery'} · ${money(total)} · Live tracking</div>
+  <div class="muted" data-tracketa>${estimate?.distance_km!=null
+   ?`${esc(estimate.restaurant_name||'Restaurant')} is ${Number(estimate.distance_km).toFixed(1)} km from the delivery point · arriving in about ${estimate.remaining_eta_min??estimate.eta_min} min${estimate.estimated_delivery_at?' (around '+new Date(estimate.estimated_delivery_at*1000).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+')':''}`
+   :'Delivery time updates as your food moves.'}</div>
   ${address?`<div style="margin-top:10px"><b>Deliver to ${esc(address.recipient_name)}</b><div class="muted">${esc(address.address_line)}${address.landmark?', near '+esc(address.landmark):''}, ${esc(address.city)} · ${esc(address.phone)}</div></div>`:''}
-  <div class="timeline">${labels.map((l,i)=>{const t=new Date(Date.now()+[0,8,22,35][i]*60000);
+  <div class="timeline">${labels.map((l,i)=>{
+   const eta=estimate?.eta_min||35;
+   const offsets=[0,Math.max(3,Math.round(eta*.3)),Math.max(6,Math.round(eta*.65)),eta];
+   const t=new Date(Date.now()+offsets[i]*60000);
    return `<div class="tl-item ${i===0?'now':''}"><b>${l}</b><span>${i===0?'Just now':'Around '+t.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}</span></div>`;}).join('')}</div></div>`);
- const paint=status=>{const idx=Math.max(0,steps.indexOf(status));
+ const paint=(status,data={})=>{const idx=Math.max(0,steps.indexOf(status));
+  const etaEl=el.querySelector('[data-tracketa]');
+  if(etaEl&&data.distance_km!=null)etaEl.textContent=
+   `${data.restaurant_name||'Restaurant'} is ${Number(data.distance_km).toFixed(1)} km from the delivery point · arriving in about ${data.remaining_eta_min??data.eta_min} min`;
   el.querySelectorAll('.tl-item').forEach((s,i)=>{s.className='tl-item '+(i<idx?'done':i===idx?'now':'');});
   if(status==='delivered')addMsg('genie','Delivered. Enjoy your meal!');};
  (async()=>{try{
@@ -966,7 +1049,7 @@ function showTracking(orderId,total,method,items=[],address=null){
    buf+=dec.decode(value,{stream:true});let end;
    while((end=buf.indexOf('\n\n'))!==-1){const frame=buf.slice(0,end);buf=buf.slice(end+2);
     const raw=frame.split('\n').find(l=>l.startsWith('data:'))?.slice(5);
-    if(raw)paint(JSON.parse(raw).status);}}
+    if(raw){const data=JSON.parse(raw);paint(data.status,data);}}}
  }catch(e){}})();
 }
 /* ---------- drawer: plate + group ---------- */
@@ -1042,7 +1125,7 @@ function openPrefs(){
   budget:Math.max(50,+$('#prefBudget').value||500),city:$('#prefCity').value});
  $('#prefSave').onclick=async()=>{try{
    const next=readPrefs();
-   await api('/api/profile',{method:'PUT',body:JSON.stringify({name:state.name||'',...next})});
+   await api('/api/profile',{method:'PUT',body:JSON.stringify({name:state.name||'',...next,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});
    state.profile=next;localStorage.setItem('twiggy_profile',JSON.stringify(state.profile));
    refreshHeader();closeOverlays();toast('Saved to your account. Genie will suggest only what fits you.');
    showcase=await fetchDishes({limit:10});showIdx=0;renderShowcase();
@@ -1052,6 +1135,7 @@ function openPrefs(){
 $('#composer').onsubmit=e=>{e.preventDefault();const v=$('#input').value;$('#input').value='';$('#input').style.height='auto';handleUserText(v);};
 $('#input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#composer').requestSubmit();}});
 $('#input').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(120,e.target.scrollHeight)+'px';});
+$('#locBtn').onclick=()=>requestLocation();
 $('#navOrders').onclick=openDrawer;$('#navGroup').onclick=openDrawer;
 $('#navTaste').onclick=openPrefs;$('#tasteEdit').onclick=openPrefs;
 $('#mTaste').onclick=openPrefs;$('#mPlate').onclick=openDrawer;
@@ -1126,12 +1210,12 @@ async function logout(){
  localStorage.removeItem('twiggy_token');localStorage.removeItem('twiggy_account');
  closeOverlays();$('#chat').innerHTML='';$('#idle').style.display='';
  $('#threadTitle').textContent='What are you craving tonight?';clearInterval(showTimer);
- setAuthMode('login');$('#authPass').value='';$('#authGate').hidden=false;refreshHeader();
+ setAuthMode('login');$('#authPass').value='';$('#authGate').hidden=false;refreshHeader();refreshLocationStatus();
  toast('Logged out. See you soon.');}
 $('#logoutBtn').onclick=logout;$('#mLogout').onclick=logout;
 (async()=>{
  if(innerWidth<640)$('#input').placeholder='Paneer under \u20B9300?';
- renderChips();renderRecent();refreshHeader();setAuthMode('login');
+ renderChips();renderRecent();refreshHeader();refreshLocationStatus();setAuthMode('login');
  if(state.email)$('#authEmail').value=state.email;
  if(state.token&&state.account){
   try{await ensureToken();await enterChat();return;}

@@ -26,7 +26,9 @@ or Hinglish, typed, tapped from a chip, or spoken:
 - "Something under 400 calories, high protein"
 
 Genie replies with swipeable dish cards (all 46 base dishes have photos),
-a compare table, budget/calorie sliders and follow-up chips. Tap
+a compare table and follow-up chips. Tap **Use my location** and cards
+show distance + delivery time from where you are ("2.4 km away · ~28
+min"); without permission they fall back to your city centre. Tap
 **Order it** or say "order the first one", tick the review checklist,
 choose demo QR (labelled, not a real UPI code) or cash on delivery, and
 watch the tracking timeline. Group orders work through a shared link;
@@ -62,6 +64,20 @@ who only need MCP access use the token endpoint below.
 `preview_order` (returns a `confirmation_id`), `place_order` (requires
 that id), `order_status`. Typed input/output schemas, stateless
 Streamable HTTP, bearer token re-resolved on every tool call.
+
+## Distance and delivery ETA
+
+One server-side formula (`backend/app/service.py`): haversine distance
+from the delivery origin to the restaurant, ride time at 22 km/h plus a
+5-minute handover buffer, plus dish prep time. Origin priority:
+explicit current location (browser geolocation, or `lat`/`lng` on the
+REST and MCP `search_restaurants`/`get_menu` calls) → saved profile
+location → catalog city-centre fallback. Saved addresses can pin
+coordinates ("Use my current location" in the address form), and order
+status/tracking report distance, ETA, remaining minutes and estimated
+delivery time from that drop point. Restaurant coordinates are
+simulated dataset points around each city, not real street addresses —
+distances are honest estimates for the demo catalog, not navigation.
 
 Get an evaluator token (fresh user from a taste profile):
 

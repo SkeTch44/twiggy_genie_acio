@@ -69,13 +69,15 @@ def parse_tool_content(content):
 def _short_dish(dish, restaurant=None):
     out = {k: dish.get(k) for k in (
         'id', 'restaurant_id', 'name', 'price', 'calories_kcal', 'protein_g',
-        'rating', 'eta_min', 'veg_type', 'jain_friendly', 'eligible',
+        'rating', 'eta_min', 'distance_km', 'travel_minutes',
+        'veg_type', 'jain_friendly', 'eligible',
         'ineligible_reason')}
     if restaurant:
         out['restaurant'] = restaurant.get('name')
         out['cuisine'] = restaurant.get('cuisine')
         out['city'] = restaurant.get('city')
         out['distance_km'] = restaurant.get('distance_km')
+        out['travel_minutes'] = restaurant.get('travel_minutes')
     return out
 
 
@@ -145,7 +147,7 @@ def question_only(message=''):
     return any(pattern in text for pattern in patterns)
 
 
-def wrap_agent_tools(tools, cache_scope='', user_message=''):
+def wrap_agent_tools(tools, cache_scope='', user_message='', location=None):
     """Per-turn wrappers: search cap + search cache + trimmed model view.
 
     One wrap per turn (get_mcp_tools is called per turn), so the search
@@ -160,6 +162,10 @@ def wrap_agent_tools(tools, cache_scope='', user_message=''):
     wrapped = []
     for tool in tools:
         async def run(_tool=tool, **kwargs):
+            # Server-injected delivery origin: the model never supplies
+            # coordinates, so distance/ETA always use the real location.
+            if location and _tool.name in ('search_restaurants', 'get_menu'):
+                kwargs = {**kwargs, 'lat': location[0], 'lng': location[1]}
             if (_tool.name in ('add_to_cart', 'preview_order')
                     and question_only(user_message)):
                 note = {'error': 'question_only',
@@ -277,7 +283,7 @@ def build_model(model_name: str, *, provider: str = 'gemini'):
     return ChatGoogleGenerativeAI(model=model_name, temperature=0)
 
 
-async def get_mcp_tools(token: str, cache_scope: str = '', user_message: str = ''):
+async def get_mcp_tools(token: str, cache_scope: str = '', user_message: str = '', location=None):
     """Real MCP tools over Streamable HTTP, filtered to the six agent tools.
 
     Returns (tools, all_tool_names). place_order is discovered (contract
@@ -294,7 +300,7 @@ async def get_mcp_tools(token: str, cache_scope: str = '', user_message: str = '
         raise RuntimeError('Unexpected MCP tool contract')
     agent_tools = [tool for tool in tools if tool.name in DISCOVERY_TOOLS]
     scope = cache_scope or hashlib.sha256(token.encode()).hexdigest()
-    return wrap_agent_tools(agent_tools, scope, user_message), names
+    return wrap_agent_tools(agent_tools, scope, user_message, location), names
 
 
 class GenieStateGraph(TypedDict):

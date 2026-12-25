@@ -7,9 +7,9 @@ import asyncio
 import json
 from contextlib import suppress
 import logging
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import service, auth, langgraph_runtime
 from .profiles import Profile
@@ -51,6 +51,15 @@ class SignupIn(LoginIn):
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    # Optional browser geolocation; distance/ETA origin for this turn.
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode='after')
+    def coordinates_pair(self):
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError('provide both lat and lng or neither')
+        return self
 
 
 class ApprovalIn(BaseModel):
@@ -66,6 +75,15 @@ class AddressIn(BaseModel):
     address_line: str = Field(min_length=8, max_length=500)
     landmark: str = Field(default='', max_length=200)
     city: str = Field(min_length=1, max_length=80)
+    # Optional pinned drop-point coordinates (use current location).
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode='after')
+    def coordinates_pair(self):
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError('provide both lat and lng or neither')
+        return self
 
 
 def _auth(authorization: str | None):
@@ -152,15 +170,24 @@ def profile(authorization: str | None = Header(None)):
 def restaurants(authorization: str | None = Header(None), query: str = "",
                 cuisine: str | None = None, veg_only: bool = False,
                 max_price: int | None = None, min_rating: float | None = None,
-                city: str | None = None, max_eta_min: int | None = None, limit: int = 10):
+                city: str | None = None, max_eta_min: int | None = None, limit: int = 10,
+                lat: float | None = Query(default=None, ge=-90, le=90),
+                lng: float | None = Query(default=None, ge=-180, le=180)):
     user = _auth(authorization)
+    if (lat is None) != (lng is None):
+        raise HTTPException(422, 'provide both lat and lng or neither')
     return service.search_restaurants(user, query, cuisine, veg_only,
-                                      max_price, min_rating, city, limit, max_eta_min)
+                                      max_price, min_rating, city, limit,
+                                      max_eta_min, lat, lng)
 
 
 @app.get("/api/restaurants/{restaurant_id}/menu")
-def menu(restaurant_id: str, authorization: str | None = Header(None)):
-    return service.get_menu(_auth(authorization), restaurant_id)
+def menu(restaurant_id: str, authorization: str | None = Header(None),
+         lat: float | None = Query(default=None, ge=-90, le=90),
+         lng: float | None = Query(default=None, ge=-180, le=180)):
+    if (lat is None) != (lng is None):
+        raise HTTPException(422, 'provide both lat and lng or neither')
+    return service.get_menu(_auth(authorization), restaurant_id, lat, lng)
 
 
 @app.post("/api/cart/add")
@@ -237,7 +264,7 @@ def _agent_error(exc):
 async def genie_chat(body: ChatIn, authorization: str | None = Header(None)):
     user = _auth(authorization)
     try:
-        return await langgraph_runtime.runtime.chat(authorization[7:].strip(), user['id'], body.message)
+        return await langgraph_runtime.runtime.chat(authorization[7:].strip(), user['id'], body.message, location=(body.lat, body.lng) if body.lat is not None else None)
     except ImportError:
         raise HTTPException(503, "LangGraph dependencies are unavailable") from None
     except TimeoutError:
@@ -263,7 +290,7 @@ async def genie_chat_stream(body: ChatIn, authorization: str | None = Header(Non
             # Perceived latency: human status before any LLM/tool work.
             await emit('status', {'message': 'Looking for tasty options near you…'})
             try:
-                out = await langgraph_runtime.runtime.chat(token, user['id'], body.message, emit=emit)
+                out = await langgraph_runtime.runtime.chat(token, user['id'], body.message, emit=emit, location=(body.lat, body.lng) if body.lat is not None else None)
                 await emit('final', out)
             except Exception as exc:
                 detail, message = _agent_error(exc)

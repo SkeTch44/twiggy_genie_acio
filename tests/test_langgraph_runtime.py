@@ -107,7 +107,7 @@ def test_approval_expired_and_failed_transport_not_retried():
 
 def test_chat_api_uses_runtime_and_explicit_approval(monkeypatch):
     seen = []
-    async def chat(token, user, message):
+    async def chat(token, user, message, location=None):
         seen.append(('chat', token, user, message))
         return {'reply': 'Review order', 'preview': PREVIEW}
     async def approve(token, user, cid, address_id=None):
@@ -146,7 +146,7 @@ def _fake_result(text='done'):
 def test_groq_fallback_only_on_rate_limit(monkeypatch):
     monkeypatch.setenv('GROQ_API_KEY', 'test-groq-key')
     calls = []
-    async def fake_once(token, user, checkpointer, message, *, emit, memory, model_override=None):
+    async def fake_once(token, user, checkpointer, message, *, emit, memory, model_override=None, location=None):
         calls.append(model_override)
         if model_override is None:
             exc = Exception('429 RESOURCE_EXHAUSTED quota')
@@ -162,7 +162,7 @@ def test_groq_fallback_only_on_rate_limit(monkeypatch):
 
 def test_groq_fallback_refused_after_cart_mutation(monkeypatch):
     monkeypatch.setenv('GROQ_API_KEY', 'test-groq-key')
-    async def fake_once(token, user, checkpointer, message, *, emit, memory, model_override=None):
+    async def fake_once(token, user, checkpointer, message, *, emit, memory, model_override=None, location=None):
         exc = Exception('429 RESOURCE_EXHAUSTED')
         exc.partial_trace = [{'tool': 'add_to_cart', 'stage': 'call'}]
         raise exc
@@ -173,7 +173,7 @@ def test_groq_fallback_refused_after_cart_mutation(monkeypatch):
 
 def test_no_fallback_without_groq_key_or_on_other_errors(monkeypatch):
     monkeypatch.delenv('GROQ_API_KEY', raising=False)
-    async def rate_limited(token, user, checkpointer, message, *, emit, memory, model_override=None):
+    async def rate_limited(token, user, checkpointer, message, *, emit, memory, model_override=None, location=None):
         exc = Exception('429 RESOURCE_EXHAUSTED')
         exc.partial_trace = []
         raise exc
@@ -182,7 +182,7 @@ def test_no_fallback_without_groq_key_or_on_other_errors(monkeypatch):
         asyncio.run(langgraph_runtime.run_langgraph_turn('t', 'u', object(), 'hi'))
 
     monkeypatch.setenv('GROQ_API_KEY', 'test-groq-key')
-    async def broken(token, user, checkpointer, message, *, emit, memory, model_override=None):
+    async def broken(token, user, checkpointer, message, *, emit, memory, model_override=None, location=None):
         exc = ValueError('bad request')
         exc.partial_trace = []
         raise exc
@@ -263,12 +263,13 @@ def _search_payload():
                 'spice_level_num': 2,
                 'allergens': [], 'price': price, 'prep_minutes': 10,
                 'rating': 4.5, 'calories_kcal': 300, 'protein_g': 8,
-                'eta_min': 25, 'eligible': True, 'ineligible_reason': ''}
+                'eta_min': 25, 'distance_km': 1.0, 'travel_minutes': 8,
+                'eligible': True, 'ineligible_reason': ''}
     return {'restaurants': [
         {'id': 'R1', 'name': 'Dosa Cafe 21', 'cuisine': 'South Indian',
          'city': 'Delhi', 'rating': 4.5, 'open_hours': '9-23',
          'is_open': True, 'price_band': 1, 'lat': 28.6,
-         'lng': 77.2, 'distance_km': 1.0, 'eta_min': 25, 'min_price': 92,
+         'lng': 77.2, 'distance_km': 1.0, 'travel_minutes': 8, 'eta_min': 25, 'min_price': 92,
          'eligible_dish_count': 3,
          'recommended_dishes': [dish(1, 'Pani Puri', 92),
                                 dish(2, 'Pani Puri (Combo)', 92),
@@ -276,7 +277,7 @@ def _search_payload():
         {'id': 'R2', 'name': 'Chaat Corner 45', 'cuisine': 'Chaat',
          'city': 'Delhi', 'rating': 4.4, 'open_hours': '9-23',
          'is_open': True, 'price_band': 1, 'lat': 28.6,
-         'lng': 77.2, 'distance_km': 1.2, 'eta_min': 27, 'min_price': 136,
+         'lng': 77.2, 'distance_km': 1.2, 'travel_minutes': 9, 'eta_min': 27, 'min_price': 136,
          'eligible_dish_count': 2,
          'recommended_dishes': [dish(4, 'Pani Puri (Combo)', 136),
                                 dish(5, 'Bhel Puri', 120)]},

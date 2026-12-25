@@ -98,7 +98,9 @@ def test_eta_at_restaurant_coordinates():
     near = user(lat=r['lat'], lng=r['lng'])
     result = service.get_menu(near, r['id'])
     match = next(x for x in result['menu'] if x['id'] == d['id'])
-    assert match['eta_min'] == d['prep_minutes']
+    # At the restaurant: prep + 5-minute handover buffer, no ride time.
+    assert match['distance_km'] == 0
+    assert match['eta_min'] == d['prep_minutes'] + service.DELIVERY_BUFFER_MIN
 
 
 def test_live_catalog_closure_rechecked_at_placement():

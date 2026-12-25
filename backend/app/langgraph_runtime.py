@@ -90,6 +90,7 @@ def _suggestions_from_search(result, limit=6):
                 'cuisine': restaurant.get('cuisine'),
                 'city': restaurant.get('city'),
                 'distance_km': restaurant.get('distance_km'),
+                'travel_minutes': restaurant.get('travel_minutes'),
             })
             if len(suggestions) >= limit:
                 return suggestions
@@ -250,7 +251,7 @@ MUTATION_TOOLS = frozenset({'add_to_cart', 'preview_order'})
 
 
 async def _run_once(token, user_id, checkpointer, message, *, emit, memory,
-                    model_override=None):
+                    model_override=None, location=None):
     from langchain_core.messages import HumanMessage
     def _scope():
         try:
@@ -259,10 +260,12 @@ async def _run_once(token, user_id, checkpointer, message, *, emit, memory,
             profile = {}
         taste = {k: profile.get(k) for k in
                  ('diet', 'allergens', 'budget', 'city', '_budget_override')}
+        taste['location'] = ([round(location[0], 3), round(location[1], 3)]
+                             if location else None)
         return hashlib.sha256(json.dumps(
             [str(user_id), taste], sort_keys=True, default=str
         ).encode()).hexdigest()
-    tools, _ = await get_mcp_tools(token, await run_in_threadpool(_scope), message)
+    tools, _ = await get_mcp_tools(token, await run_in_threadpool(_scope), message, location)
     if model_override:
         model = build_model(model_override, provider='groq')
     else:
@@ -298,7 +301,7 @@ async def _run_once(token, user_id, checkpointer, message, *, emit, memory,
 
 
 async def run_langgraph_turn(token, user_id, checkpointer, message, *,
-                             emit=None, memory=None):
+                             emit=None, memory=None, location=None):
     """Gemini primary; one Groq retry only on rate-limit/overload.
 
     The retry is refused if the failed turn already mutated the cart or
@@ -307,7 +310,7 @@ async def run_langgraph_turn(token, user_id, checkpointer, message, *,
     """
     try:
         result = await _run_once(token, user_id, checkpointer, message,
-                                 emit=emit, memory=memory)
+                                 emit=emit, memory=memory, location=location)
         out = result.output()
         out['model_provider'] = 'gemini'
         return out
@@ -319,7 +322,7 @@ async def run_langgraph_turn(token, user_id, checkpointer, message, *,
             raise
         log.warning('Gemini rate-limited; retrying turn on Groq fallback %s', fallback)
         result = await _run_once(token, user_id, checkpointer, message,
-                                 emit=emit, memory=memory,
+                                 emit=emit, memory=memory, location=location,
                                  model_override=fallback)
         out = result.output()
         out['model_provider'] = 'groq-fallback'
@@ -349,7 +352,7 @@ class GenieRuntime:
     def lock(self, user_id):
         return self.locks[hash(user_id) % len(self.locks)]
 
-    async def chat(self, token, user_id, message, *, emit=None):
+    async def chat(self, token, user_id, message, *, emit=None, location=None):
         async with self.lock(user_id):
             await run_in_threadpool(self.state.clear, user_id)
             if self.checkpointer is None:
@@ -386,10 +389,18 @@ class GenieRuntime:
                 'cart': cart or session.get('cart'),
                 'last_placed_order': latest.get('order'),
                 'receipt': receipt,
+                'location': ('current_location' if location else
+                             'profile_or_city_centre'),
             }
+            import inspect as _inspect
+            _params = _inspect.signature(self.run_turn).parameters
+            _extra = ({'location': location}
+                      if 'location' in _params or any(
+                          p.kind is _inspect.Parameter.VAR_KEYWORD
+                          for p in _params.values()) else {})
             out = await asyncio.wait_for(
                 self.run_turn(token, user_id, self.checkpointer, message,
-                              emit=emit, memory=memory), 60)
+                              emit=emit, memory=memory, **_extra), 60)
             session['language'] = language
             session['recent_turns'] = (
                 session.get('recent_turns', []) + [
@@ -431,6 +442,15 @@ class GenieRuntime:
                     service.attach_delivery_address, user,
                     order['order_id'], address_id)
                 order = {**order, 'delivery_address': attached or address}
+                try:
+                    status = await run_in_threadpool(
+                        service.order_status, user, order['order_id'])
+                    order = {**order, **{k: status[k] for k in (
+                        'restaurant_id', 'restaurant_name', 'distance_km',
+                        'travel_minutes', 'eta_min', 'remaining_eta_min',
+                        'estimated_delivery_at') if k in status}}
+                except Exception:
+                    pass  # estimate is display-only; order already placed
             if 'order_id' in order:
                 session = self.session_state.setdefault(user_id, {})
                 session['cart'] = {'restaurant_id': None, 'items': [],

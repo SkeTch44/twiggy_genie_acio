@@ -114,6 +114,7 @@ class Store:
         line = (body.get('address_line') or '').strip()
         landmark = (body.get('landmark') or '').strip()
         city = (body.get('city') or user.get('city') or '').strip()
+        lat, lng = body.get('lat'), body.get('lng')
         if recipient_type not in ('self', 'other'):
             return {'error': 'invalid_address', 'message': 'Choose who this order is for.'}
         if not (1 <= len(name) <= 80):
@@ -124,10 +125,15 @@ class Store:
             return {'error': 'invalid_address', 'message': 'Add the full delivery address.'}
         if len(landmark) > 200 or not (1 <= len(city) <= 80):
             return {'error': 'invalid_address', 'message': 'Check the landmark and city.'}
+        if (lat is None) != (lng is None) or (
+                lat is not None and not (-90 <= lat <= 90 and -180 <= lng <= 180)):
+            return {'error': 'invalid_address',
+                    'message': 'That pinned location does not look right.'}
         row = {'id': 'addr_' + uuid.uuid4().hex[:16], 'user_id': user['id'],
                'recipient_type': recipient_type, 'recipient_name': name,
                'phone': phone, 'address_line': line, 'landmark': landmark,
-               'city': city, 'created_at': time.time()}
+               'city': city, 'lat': lat, 'lng': lng,
+               'created_at': time.time()}
         with self.engine.begin() as conn:
             conn.execute(db.addresses.insert().values(**row))
         return {k: v for k, v in row.items() if k != 'user_id'}
@@ -146,23 +152,66 @@ class Store:
 store = Store()
 
 
-# Catalog-derived city centre fallback for the simulator (not geocoding).
-def _distance(user, restaurant):
-    lat, lng = user.get('lat'), user.get('lng')
-    if lat is None or lng is None:
-        same_city = [r for r in store.restaurants if r['city'] == user.get('city')]
-        if not same_city:
-            same_city = [r for r in store.restaurants if r['city'] == restaurant['city']]
-        lat = sum(r['lat'] for r in same_city) / len(same_city)
-        lng = sum(r['lng'] for r in same_city) / len(same_city)
-    a, b = math.radians(lat), math.radians(restaurant['lat'])
-    dlat, dlng = b - a, math.radians(restaurant['lng'] - lng)
+# Delivery distance/ETA: one server-side source of truth.
+# Restaurant coordinates are simulated dataset points around each city
+# (not real street addresses). Origin priority: explicit current
+# location -> saved profile location -> catalog city-centre fallback.
+DELIVERY_SPEED_KMH = 22
+DELIVERY_BUFFER_MIN = 5
+
+
+def haversine_km(lat1, lng1, lat2, lng2):
+    """Great-circle distance in km between two coordinates."""
+    a, b = math.radians(lat1), math.radians(lat2)
+    dlat, dlng = b - a, math.radians(lng2 - lng1)
     h = math.sin(dlat / 2)**2 + math.cos(a)*math.cos(b)*math.sin(dlng / 2)**2
     return 6371 * 2 * math.asin(math.sqrt(min(1, max(0, h))))
 
 
-def _eta(user, r, prep):
-    return prep + math.ceil(_distance(user, r) * 3)
+def travel_minutes(distance_km):
+    """Ride time at city delivery speed plus a handover buffer."""
+    return math.ceil(distance_km / DELIVERY_SPEED_KMH * 60) + DELIVERY_BUFFER_MIN
+
+
+def eta_minutes(distance_km, prep_minutes):
+    return prep_minutes + travel_minutes(distance_km)
+
+
+def _valid_coords(lat, lng):
+    return (lat is not None and lng is not None
+            and -90 <= lat <= 90 and -180 <= lng <= 180)
+
+
+def _origin(user, restaurant=None, lat=None, lng=None):
+    if _valid_coords(lat, lng):
+        return lat, lng, 'current_location'
+    if _valid_coords(user.get('lat'), user.get('lng')):
+        return user['lat'], user['lng'], 'profile_location'
+    city = user.get('city') or (restaurant or {}).get('city')
+    same_city = [r for r in store.restaurants if r['city'] == city]
+    if not same_city and restaurant:
+        same_city = [r for r in store.restaurants
+                      if r['city'] == restaurant['city']]
+    return (sum(r['lat'] for r in same_city) / len(same_city),
+            sum(r['lng'] for r in same_city) / len(same_city),
+            'city_centre')
+
+
+def _distance(user, restaurant, lat=None, lng=None):
+    olat, olng, _source = _origin(user, restaurant, lat, lng)
+    return haversine_km(olat, olng, restaurant['lat'], restaurant['lng'])
+
+
+def delivery_estimate(user, restaurant, prep_minutes, lat=None, lng=None):
+    distance = _distance(user, restaurant, lat, lng)
+    return {'distance_km': round(distance, 2),
+            'travel_minutes': travel_minutes(distance),
+            'prep_minutes': prep_minutes,
+            'eta_min': eta_minutes(distance, prep_minutes)}
+
+
+def _eta(user, r, prep, lat=None, lng=None):
+    return eta_minutes(_distance(user, r, lat, lng), prep)
 
 
 def _public_restaurant(r):
@@ -193,7 +242,11 @@ def _public_dish(d):
 # ---------- exactly seven MCP tools ----------
 def search_restaurants(user, query='', cuisine=None, veg_only=False,
                        max_price=None, min_rating=None, city=None, limit=10,
-                       max_eta_min=None):
+                       max_eta_min=None, lat=None, lng=None):
+    if (lat is None) != (lng is None) or (
+            lat is not None and not _valid_coords(lat, lng)):
+        return {'error': 'invalid_location',
+                'message': 'Provide both lat and lng, within range.'}
     city = city or user.get('city')
     q = (query or '').strip().casefold()
     out = []
@@ -218,7 +271,7 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
             continue
         if min_rating is not None and r['rating'] < min_rating:
             continue
-        distance = _distance(user, r)
+        distance = _distance(user, r, lat, lng)
         for d in menus[r['id']]:
             if veg_only and d['veg_type'] != 'veg':
                 continue
@@ -238,7 +291,7 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
                 blocked[d['id']] = (d, r, f"{d['name']} at ₹{d['price']} "
                                     f"exceeds the ₹{price_cap} price limit.")
                 continue
-            eta = d['prep_minutes'] + math.ceil(distance * 3)
+            eta = eta_minutes(distance, d['prep_minutes'])
             if max_eta_min is not None and eta > max_eta_min:
                 continue
             candidates[d['id']] = (d, r)
@@ -285,12 +338,19 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
             if base in seen_base:
                 continue
             seen_base.add(base)
+            dish_distance = _distance(user, r, lat, lng)
             recommended.append({**_public_dish(candidates[i][0]),
-                                'eta_min': etas[i], 'eligible': True,
+                                'eta_min': etas[i],
+                                'distance_km': round(dish_distance, 2),
+                                'travel_minutes': travel_minutes(dish_distance),
+                                'eligible': True,
                                 'ineligible_reason': ''})
             if len(recommended) == 3:
                 break
-        out.append({**_public_restaurant(r), 'distance_km': round(_distance(user, r), 2),
+        rest_distance = _distance(user, r, lat, lng)
+        out.append({**_public_restaurant(r),
+                    'distance_km': round(rest_distance, 2),
+                    'travel_minutes': travel_minutes(rest_distance),
                     'eta_min': min(etas[i] for i in ids),
                     'min_price': min(candidates[i][0]['price'] for i in ids),
                     'eligible_dish_count': len(ids),
@@ -322,7 +382,11 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
     return result
 
 
-def get_menu(user, restaurant_id):
+def get_menu(user, restaurant_id, lat=None, lng=None):
+    if (lat is None) != (lng is None) or (
+            lat is not None and not _valid_coords(lat, lng)):
+        return {'error': 'invalid_location',
+                'message': 'Provide both lat and lng, within range.'}
     with store.engine.connect() as conn:
         r = conn.execute(select(db.restaurants).where(db.restaurants.c.id == restaurant_id)).mappings().one_or_none()
         if not r:
@@ -334,9 +398,17 @@ def get_menu(user, restaurant_id):
         ok, reason = guardrails.check_dish_for_user(user, r, d)
         if ok:
             ok, reason = guardrails.check_budget(user, d['price'])
-        result.append({**_public_dish(d), 'eta_min': _eta(user, r, d['prep_minutes']),
+        result.append({**_public_dish(d),
+                       'eta_min': _eta(user, r, d['prep_minutes'], lat, lng),
+                       'distance_km': round(_distance(user, r, lat, lng), 2),
+                       'travel_minutes': travel_minutes(_distance(user, r, lat, lng)),
                        'eligible': ok, 'ineligible_reason': reason})
-    return {'restaurant': {**_public_restaurant(r), 'eta_min': min((_eta(user, r, d['prep_minutes']) for d in menu), default=0)}, 'menu': result}
+    menu_distance = _distance(user, r, lat, lng)
+    return {'restaurant': {**_public_restaurant(r),
+                           'distance_km': round(menu_distance, 2),
+                           'travel_minutes': travel_minutes(menu_distance),
+                           'eta_min': min((_eta(user, r, d['prep_minutes'], lat, lng) for d in menu), default=0)},
+            'menu': result}
 
 
 def _catalog(conn, ids, lock=False):
@@ -445,7 +517,17 @@ def preview_order(user):
         cid = 'cfm_' + secrets.token_urlsafe(24)
         conn.execute(delete(db.confirmations).where(db.confirmations.c.user_id == user['id']))
         conn.execute(db.confirmations.insert().values(id=cid, user_id=user['id'], cart_version=cart['version'], total=result['total'], expires_at=time.time() + 300, snapshot_hash=_snapshot(result)))
-        return {**result, 'confirmation_id': cid, 'within_budget': True, 'budget_message': ''}
+        restaurant = store.r_by_id.get(cart['restaurant_id']) or {}
+        prep = max((store.d_by_id[i]['prep_minutes']
+                    for i in cart['items'] if i in store.d_by_id), default=0)
+        estimate = (delivery_estimate(user, restaurant, prep)
+                    if restaurant else {})
+        return {**result, 'confirmation_id': cid, 'within_budget': True,
+                'budget_message': '',
+                'restaurant_name': restaurant.get('name', ''),
+                'restaurant_lat': restaurant.get('lat', 0.0),
+                'restaurant_lng': restaurant.get('lng', 0.0),
+                **estimate}
 
 
 def place_order(user, confirmation_id, address_id=None,
@@ -473,8 +555,12 @@ def place_order(user, confirmation_id, address_id=None,
         conn.execute(db.orders.insert().values(id=oid, user_id=user['id'], items=result['items'], total=result['total'], status='placed', placed_at=time.time(), delivery_address=address))
         conn.execute(delete(db.confirmations).where(db.confirmations.c.id == confirmation_id))
         conn.execute(db.carts.update().where(db.carts.c.user_id == user['id']).values(items={}, restaurant_id=None, version=cart['version'] + 1))
-        return {'order_id': oid, 'status': 'placed', 'total': result['total'],
-                'delivery_address': address}
+        placed = {'id': oid, 'items': result['items'],
+                  'total': result['total'], 'placed_at': time.time(),
+                  'delivery_address': address}
+        response = _order_response(placed, 'placed', user)
+        response.pop('items', None)  # place_order contract has no items
+        return response
 
 
 def _status(order):
@@ -484,10 +570,33 @@ def _status(order):
     return ORDER_STEPS[max(idx, ORDER_STEPS.index(order['status']))]
 
 
-def _order_response(order, status):
-    return {'order_id': order['id'], 'status': status, 'total': order['total'],
-            'items': order['items'],
-            'delivery_address': order.get('delivery_address')}
+def _order_response(order, status, user=None):
+    out = {'order_id': order['id'], 'status': status, 'total': order['total'],
+           'items': order['items'],
+           'delivery_address': order.get('delivery_address')}
+    # Distance/ETA from the drop point (pinned address coords first,
+    # then profile location, then city centre) to the restaurant.
+    dish = next((store.d_by_id[i['dish_id']] for i in order['items']
+                 if i['dish_id'] in store.d_by_id), None)
+    restaurant = store.r_by_id.get(dish['restaurant_id']) if dish else None
+    if restaurant:
+        address = order.get('delivery_address') or {}
+        prep = max((store.d_by_id[i['dish_id']]['prep_minutes']
+                    for i in order['items']
+                    if i['dish_id'] in store.d_by_id), default=0)
+        estimate = delivery_estimate(
+            user or {}, restaurant, prep,
+            address.get('lat'), address.get('lng'))
+        elapsed = max(0, int((time.time() - order['placed_at']) // 60))
+        out.update({'restaurant_id': restaurant['id'],
+                    'restaurant_name': restaurant['name'],
+                    'distance_km': estimate['distance_km'],
+                    'travel_minutes': estimate['travel_minutes'],
+                    'eta_min': estimate['eta_min'],
+                    'remaining_eta_min': (0 if status in ('delivered', 'cancelled')
+                                          else max(0, estimate['eta_min'] - elapsed)),
+                    'estimated_delivery_at': order['placed_at'] + estimate['eta_min'] * 60})
+    return out
 
 
 def attach_delivery_address(user, order_id, address_id):
@@ -515,7 +624,7 @@ def order_status(user, order_id):
         status = _status(order)
         if status != order['status']:
             conn.execute(db.orders.update().where(db.orders.c.id == order_id).values(status=status))
-        return _order_response(order, status)
+        return _order_response(order, status, user)
 
 
 def latest_order(user):
@@ -524,7 +633,7 @@ def latest_order(user):
     if not orders:
         return {'order': None}
     order = orders[0]
-    return {'order': {**_order_response(order, _status(order)),
+    return {'order': {**_order_response(order, _status(order), user),
                       'placed_at': order['placed_at']}}
 
 
@@ -537,7 +646,7 @@ def cancel_order(user, order_id):
         if _status(order) not in ('placed', 'preparing', 'cancelled'):
             return {'error': 'cancellation_unavailable'}
         conn.execute(db.orders.update().where(db.orders.c.id == order_id).values(status='cancelled'))
-        return _order_response(order, 'cancelled')
+        return _order_response(order, 'cancelled', user)
 
 
 # ---------- Bonus: group orders (shared link, per-person guardrails) ----------

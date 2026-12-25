@@ -41,6 +41,8 @@ class Dish(TypedDict):
     prep_minutes: int
     rating: float
     eta_min: int
+    distance_km: NotRequired[float]
+    travel_minutes: NotRequired[int]
     eligible: bool
     ineligible_reason: str
     calories_kcal: int
@@ -49,6 +51,7 @@ class Dish(TypedDict):
 
 class SearchRestaurant(Restaurant):
     distance_km: float
+    travel_minutes: int
     min_price: int
     eligible_dish_count: int
     recommended_dishes: NotRequired[list[Dish]]
@@ -80,9 +83,14 @@ class Search(TypedDict):
     blocked_matches: NotRequired[list[BlockedMatch]]
 
 
+class MenuRestaurant(Restaurant):
+    distance_km: float
+    travel_minutes: int
+
+
 class Menu(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
-    restaurant: Restaurant
+    restaurant: MenuRestaurant
     menu: list[Dish]
 
 
@@ -108,6 +116,13 @@ class Preview(Cart):
     confirmation_id: str
     within_budget: bool
     budget_message: str
+    restaurant_name: NotRequired[str]
+    restaurant_lat: NotRequired[float]
+    restaurant_lng: NotRequired[float]
+    distance_km: NotRequired[float]
+    travel_minutes: NotRequired[int]
+    prep_minutes: NotRequired[int]
+    eta_min: NotRequired[int]
 
 
 class DeliveryAddress(TypedDict):
@@ -119,6 +134,8 @@ class DeliveryAddress(TypedDict):
     address_line: str
     landmark: str
     city: str
+    lat: NotRequired[float | None]
+    lng: NotRequired[float | None]
     created_at: float
 
 
@@ -128,6 +145,13 @@ class Order(TypedDict):
     status: Literal['placed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']
     total: int
     delivery_address: NotRequired[DeliveryAddress | None]
+    restaurant_id: NotRequired[str]
+    restaurant_name: NotRequired[str]
+    distance_km: NotRequired[float]
+    travel_minutes: NotRequired[int]
+    eta_min: NotRequired[int]
+    remaining_eta_min: NotRequired[int]
+    estimated_delivery_at: NotRequired[float]
 
 
 class OrderStatus(Order):
