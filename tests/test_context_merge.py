@@ -114,8 +114,13 @@ def test_other_modifiers_merge_and_new_category_replaces():
         # City modifier merges into the last ask.
         south = await runtime.chat(token, user['id'], 'south indian')
         assert south['suggestions'] == []  # Delhi dataset has none
-        chennai = await runtime.chat(token, user['id'], 'in Chennai')
+        # Different city than taste asks first; No keeps taste and
+        # merges the city modifier into the last ask for this chat.
+        conflict = await runtime.chat(token, user['id'], 'in Chennai')
+        assert conflict['city_conflict']['to'] == 'Chennai'
+        chennai = await runtime.chat(token, user['id'], 'no')
         assert _bases(chennai) and set(_bases(chennai)) <= SOUTH
+        assert service.store.user_for_token(token)['city'] == 'Delhi'
 
     asyncio.run(scenario())
 

@@ -94,6 +94,13 @@ _FOOD = re.compile(
 
 def is_address_message(message=''):
     text = (message or '').strip()
+    # Profile/status/food commands mention a city or delivery without
+    # being an address; never ask them for a phone number.
+    if re.search(r'\b(change|set|update|switch)\b.*\b(taste|city|'
+                 r'location)\b|\bdelivery (partner|boy|rider|person)\b|'
+                 r'\b(sweets?|desserts?|methai|mithai|meetha)\b.*'
+                 r'\b(hai|available|milega)\b', text, re.I):
+        return False
     if _CONFIRM.search(text) or _EDIT.search(text):
         return True
     if _INTENT.search(text):

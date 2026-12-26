@@ -633,6 +633,31 @@ seconds for model turns). Guarded by `tests/test_intent_routing.py`
 
 ---
 
+## 33. Intent classes: craving, city gaps, city conflict (26 Dec)
+
+"delivery partner kahan hai", "dosha khane ka mn h", "sweet
+Hyderabad", "change my taste to delhi city" and "sweets hai?" each
+failed differently: status read as unclear, typo craving read as an
+absent dish with unrelated closest cards, a city with no desserts
+answered as if generic, a city command hijacked by address parsing
+(asked for a phone), availability read as a named dish. Fix at the
+root classes in the shared router: delivery-partner = order status
+(plain no-order answer), Hinglish craving phrases + fuzzy dish
+spellings (dosha->dosa) are named-dish evidence, named dishes return
+that dish only (no retrieval fill), category/dish empties are
+city-aware from the catalog (`cities_with`: no dosa in Delhi, no
+sweets in Hyderabad/Chennai/Mumbai) with a real switch offer,
+availability questions answer yes/no with dataset examples, and a
+mentioned city different from the saved taste city asks first —
+Yes/No chips; Yes persists the taste city and continues the
+request, No keeps taste and uses the city for this chat only, an
+explicit city command changes directly, same city never asks.
+Guarded by `tests/test_intent_transcript_city.py` (exact transcript
+both choices, classify matrix, UI mirror) plus the context-merge
+city-modifier case.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

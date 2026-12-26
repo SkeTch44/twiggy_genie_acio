@@ -414,7 +414,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'nonveg',allergens:[],city:'Delhi',budget:1000000},chats:[],currentChatId:null,orderRestrictions:{},
- cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,lastAsk:null,blockedSweets:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,
+ cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,lastAsk:null,blockedSweets:[],lastOrder:null,busy:false,pendingCityAsk:null,chatCity:null,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,
  group:null,pendingGroup:new URLSearchParams(location.search).get('group')||null,groupHost:false,plateItems:[],started:false,
  location:JSON.parse(localStorage.getItem('twiggy_location')||'null')};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
@@ -732,20 +732,24 @@ function specificAsk(text){
   .replace(/\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?)\b/g,' ')
   .replace(/\bpanner\b|\bpaner\b/g,'paneer').replace(/\bpistachio\b/g,'pista')
   .replace(/\bpiza\b/g,'pizza').replace(/\bbiriyani\b/g,'biryani')
+  .replace(/\bdosha\b|\bdosaa\b/g,'dosa')
   .replace(/\s+/g,' ').trim();
  if(/\b[1-9]\d{5}\b/.test(text))return null; // pincode = address
  if(/\b\d{1,4}\s*\/\s*\d{1,4}\b/.test(text))return null; // house no = address
  if(!raw||/^(what|who|how|why|when|order|add|place|book|reorder)\b/.test(raw))return null;
- const intent=/\b(have|available|milega|milta|chahiye|want|wanna|eat|khana hai|hai kya|get me|give me)\b/.test(raw);
+ const intent=/\b(have|available|milega|milta|chahiye|want|wanna|eat|khana hai|hai kya|get me|give me|khane ka (mn|man|mann|dil)|(mn|man) (hai|h|ho raha))\b/.test(raw);
  let cand=raw
   .replace(/^(?:does|do|did|is|are|can|could|will|would)\s+(?:i|you|we|u|it)?\s*(?:have|get|order)?\s*/,'')
   .replace(/^(?:where\s+is|where\s+can\s+i\s+get)\s+/,'')
   .replace(/^(?:i|we)\s+(?:want|wanna|would like)\s+(?:to\s+)?(?:eat|have|order)?\s*/,'')
   .replace(/^(?:mujhe|merko|mujko)\s+/,'')
   .replace(/^(?:eat|have|get me|give me|show me|find me)\s+/,'')
-  .replace(/\s+(?:available|hai kya|milega(?:\s+kya)?|milta hai|chahiye|khana hai|please|near me|nearby)$/,'')
+  .replace(/\s+(?:available|hai kya|hai|milega(?:\s+kya)?|milta hai|chahiye|khana hai|please|near me|nearby)$/,'')
+  .replace(/\s+(?:khane|khaane)\s+ka\s+(?:mn|man|mann|dil)(?:\s+(?:hai|h|ho raha hai|ho rahi hai))?$/,'')
+  .replace(/\s+(?:in|at|me|mein)\s+(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)$/,'')
+  .replace(/\s+(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)$/,'')
   .trim();
- const generic=new Set('sweet dessert meetha methaa meethaa mitha mithaas mithai methai meethai ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado dikhao dikha dijiye chahiye khila khilao twiggy bhai hoga south north indian continental contimental tasty yummy popular best protein protien jain light lite halka halki healthy helthy sehatmand chinese chainese chines spicy spiecy spicey teekha teekhi tikha masaledar chatpata breakfast brekfast nashta naashta food khana something kuch accha nice veg vegetarian nonveg egg eggetarian calorie calories calori kcal low kam high more less under below within budget rupees rs near nearby'.split(' '));
+ const generic=new Set('sweet sweets dessert desserts meetha methaa meethaa mitha mithaas mithai methai meethai ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado dikhao dikha dijiye chahiye khila khilao twiggy bhai hoga south north indian continental contimental tasty yummy popular best protein protien jain light lite halka halki healthy helthy sehatmand chinese chainese chines spicy spiecy spicey teekha teekhi tikha masaledar chatpata breakfast brekfast nashta naashta food khana something kuch accha nice veg vegetarian nonveg egg eggetarian khane khaane ka ki mn man mann dil hai h ho raha rahi calorie calories calori kcal low kam high more less under below within budget rupees rs near nearby'.split(' '));
  const nonDish=new Set('order orders id track tracking cart address location restaurant resturant price cost payment delivery time status why where who when how what which cancel refund coupon offer discount compare these this that it first second third cheaper options option show menu list else hello hi hey thanks thank you ok okay yes no again repeat same previous last checkout preview review confirm'.split(' '));
  const tokens=cand.split(' ').filter(Boolean);
  if(!tokens.length||tokens.some(t=>nonDish.has(t)))return null;
@@ -755,8 +759,10 @@ function specificAsk(text){
  for(const base of bases)if(cand.includes(base.toLowerCase()))
   return {available:true,requested:base,canonical:base,query:base};
  for(const base of bases){const words=base.toLowerCase().split(' ');
-  if(content.every(t=>words.includes(t))&&(content.length>=2||intent))
-   return {available:true,requested:base,canonical:base,query:content.join(' ')};}
+  if(content.every(t=>words.includes(t))&&(content.length>=2||intent)){
+   const genericDish=content.length===1;
+   return {available:true,requested:genericDish?content[0][0].toUpperCase()+content[0].slice(1):base,
+    canonical:genericDish?content[0][0].toUpperCase()+content[0].slice(1):base,query:content.join(' ')};}}
  const vocab=new Set(bases.flatMap(b=>b.toLowerCase().split(' ')));
  const unknown=content.filter(t=>!vocab.has(t));
  if(!unknown.length&&!intent&&content.length<2)return null;
@@ -764,9 +770,9 @@ function specificAsk(text){
  // food, or pista/sweet naming. Unknown phrase alone = unclear.
  const absent=['pizza','burger','pasta','sandwich','sushi','momos','momo','tacos','taco','ramen','steak','salmon','pista','cake','pastry','maggi','chowmein','soup','kebab','shawarma'];
  if(unknown.length&&!intent&&!content.some(t=>absent.includes(t))
-  &&!(/\b(sweet|dessert|m[ei]+th[ai]+s?)\b/.test(cand)&&unknown.length))return null;
+  &&!(/\b(sweets?|desserts?|m[ei]+th[ai]+s?)\b/.test(cand)&&unknown.length))return null;
  const requested=cand.charAt(0).toUpperCase()+cand.slice(1);
- if(/\b(sweet|dessert|m[ei]+th[ai]+s?)\b/.test(cand)||tokens.includes('pista'))
+ if(/\b(sweets?|desserts?|m[ei]+th[ai]+s?)\b/.test(cand)||tokens.includes('pista'))
   return {available:false,requested,closestQuery:'sweet',closestLabel:'closest sweets',
    preferred:['Rasmalai','Gulab Jamun','Fruit Custard','Chocolate Brownie','Peanut Chikki']};
  let best=null,bestScore=0;
@@ -777,14 +783,14 @@ function specificAsk(text){
   preferred:['Pav Bhaji','Chole Bhature','Veg Manchurian','Veg Hakka Noodles','Paneer Butter Masala']};
 }
 function parseAsk(text){
- const t=text.toLowerCase();
+ const t=text.toLowerCase().replace(/\bdosha\b|\bdosaa\b/g,'dosa');
  const specific=specificAsk(text);
  const budget=(t.match(/(?:budget(?: of)?|₹|rs\.?)\s*(\d{2,5})(?!\d)/)||t.match(/(?:under|below|within)\s+₹?\s*(\d{2,5})(?!\d)(?!\s*(?:kcal|calories|calorie|cal)\b)/)||t.match(/(\d{2,5})\s*(?:ke andar|ke ander|tak|mein|me|rupees?|rs\.?)\b/)||[])[1];
  const kcal=(t.match(/(\d{2,4})\s*(?:kcal|calories|calorie|cal)\b/)||[])[1];
  const known=['paneer butter masala','pav bhaji','chole bhature','dal makhani','veg thali','hakka noodles','aloo paratha','millet khichdi','paneer tikka salad','quinoa salad','biryani','paneer','dosa','salad','dal','chole','paratha','brownie','roll','thali','noodles','khichdi','chaat','idli','vada','manchurian','rasmalai','gulab jamun','pani puri','bhel puri','jeera rice'];
  const dish=known.find(k=>t.includes(k));
  const protein=/\b(protein|protien)\b/.test(t),jain=/jain/.test(t);
- const sweet=/\b(sweet|dessert|m[ei]+th[ai]+s?)\b/.test(t);
+ const sweet=/\b(sweets?|desserts?|m[ei]+th[ai]+s?)\b/.test(t);
  const spicy=/\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b/.test(t);
  const category=/\b(low[ -]?calorie|low[ -]?calori|kam calorie)\b/.test(t)?'low calorie'
   :/\b(healthy|helthy|sehatmand)\b/.test(t)?'healthy'
@@ -795,7 +801,17 @@ function parseAsk(text){
   :/\b(continental|contimental)\b/.test(t)?'continental'
   :/\b(chinese|chainese|chines)\b/.test(t)?'chinese':'';
  const city=(['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune']
-  .find(c=>new RegExp('\\b(?:in|at)\\s+'+c.toLowerCase()+'\\b|\\b'+c.toLowerCase()+'\\s+(?:me|mein)\\b').test(t)))||null;
+  .find(c=>new RegExp('\\b(?:in|at)\\s+'+c.toLowerCase()+'\\b|\\b'+c.toLowerCase()+'\\s+(?:me|mein)\\b').test(t))
+  ||((specific||sweet||spicy||category||protein||jain)
+   ?['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune']
+    .find(c=>new RegExp('\\b'+c.toLowerCase()+'\\b').test(t)):null))||null;
+ const availability=/\b(hai kya|available|milega|milta hai|milti hai|do you have)\b/.test(t)||/\bhai\s*\?\s*$/.test(t);
+ const cityCommand=(()=>{const cities='delhi|mumbai|bengaluru|hyderabad|chennai|pune';
+  const m=t.replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim().match(
+   new RegExp('^(?:please )?(?:change|set|update|switch) (?:my )?(?:taste|city|location|profile)? ?(?:to )?('+cities+')(?: city)?$'))
+   ||t.replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim().match(
+   new RegExp('^(?:meri|mera|my) (?:city|location|taste) ('+cities+')(?: city)? (?:kar do|kardo|set karo)$'));
+  return m?m[1][0].toUpperCase()+m[1].slice(1):null;})();
  const cheaper=/\b(cheaper|cheap|sasta|sasti|kam price|less price)\b/.test(t);
  const spicyWala=/\b(spicy|spiecy|teekha|masaledar)\s+(wala|wali)\b/.test(t);
  const restriction=/\b(veg|vegetarian|shakahari)\s+only\b|\bonly\s+veg\b|\b(no|without|bina)\s+(?:\w+\s+){0,2}(peanut|dairy|milk|egg|eggs|soy|gluten|shellfish)\b/.test(t);
@@ -809,7 +825,7 @@ function parseAsk(text){
  for(const c of ['delhi','mumbai','bengaluru','hyderabad','chennai','pune'])rest=rest.replaceAll(c,' ');
  const modifierOnly=!!(budget||cheaper||city||spicyWala||restriction)
   &&!rest.replace(/[^a-z]/g,'');
- return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,spicy,specific,category,
+ return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,spicy,specific,category,availability,cityCommand,
   city,cheaper,spicyWala,modifierOnly,
   light:category==='light',query:specific?(specific.available?specific.query:specific.closestQuery).toLowerCase()
     :dish||(sweet?'sweet':spicy?'spicy':protein?'protein':jain?'jain':category||(/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':''))};
@@ -835,6 +851,8 @@ function classifyIntent(text,ask=parseAsk(text)){
  // or mergeAsk, so they cannot poison the previous food ask.
  const t=text.toLowerCase().trim();
  if(isConversational(text))return 'conversational';
+ if(ask.cityCommand)return 'profile';
+ if(/\b(delivery (partner|boy|rider|person)|rider|delivery wala)\b/.test(t))return 'order';
  if(ask.modifierOnly)return 'modifier';
  if(/\b(delivery (charge|fee|cost|time)|how long.*deliver|payment|pay kaise|how does (this|it|twiggy|genie) work|kaise kaam karta|order kaise karu|how do i order|minimum order|refund|coupon)\b/.test(t))return 'general';
  if(/\b(order it|order this|just order|place (the )?order|order karo|order kar do|add to cart|view cart|my cart|order id|order status|track(ing)?|mera order|my (last )?order|last order|upper order|cancel (my )?order|review my order|checkout|preview|review|edit|confirm)\b/.test(t)
@@ -854,6 +872,7 @@ async function streamAndRender(text,ask){
   state.blockedSweets=out.blocked_matches;state.lastSuggestions=[];}
  if(out?.reply)addMsg('genie',cleanReply(out.reply));
  if(out?.address_review)renderAddressReview(out.address_review);
+ if(out?.city_conflict)renderCityConflict(out.city_conflict);
  if(out?.cart){state.cart=out.cart;refreshHeader();}
  if(out?.preview){state.preview=out.preview;state.previewFromChat=true;showReview(out.preview);}
  else if(out?.suggestions?.length)renderSuggestionGallery(out.suggestions,ask);
@@ -882,7 +901,7 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
  const DESSERTS=['gulab jamun','rasmalai','chocolate brownie','fruit custard','peanut chikki'];
  if(ask.sweet)dishes=dishes.filter(d=>DESSERTS.includes(d.name.split(' (')[0].toLowerCase()));
  if(ask.spicy)dishes=dishes.filter(d=>!DESSERTS.includes(d.name.split(' (')[0].toLowerCase()));
- if(ask.specific?.available)dishes=dishes.filter(d=>d.name.split(' (')[0].toLowerCase()===ask.specific.canonical.toLowerCase());
+ if(ask.specific?.available)dishes=dishes.filter(d=>d.name.split(' (')[0].toLowerCase().includes(ask.specific.canonical.toLowerCase()));
  if(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&!ask.spicy&&ask.query!=='tasty'&&!ask.specific){const m=dishes.filter(d=>d.name.toLowerCase().includes(ask.query));
   if(m.length)dishes=m;else unavailable=true;}
  if(ask.budget)dishes=dishes.filter(d=>d.price<=ask.budget);
@@ -895,8 +914,14 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
  let note='';
  if(ask.specific?.available&&!dishes.length){
   state.lastSuggestions=[];clearStatus();
+  const city=ask.city||state.profile.city,hing=isHinglish(text.toLowerCase());
+  const known={dosa:['Mumbai','Bengaluru','Hyderabad','Chennai','Pune'],
+   biryani:['Mumbai','Hyderabad','Chennai']}[ask.specific.query];
   const reasons=(search.blocked_matches||[]).map(m=>`- **${m.name}** — ${m.reason}`).join('\n');
-  addMsg('genie',`${ask.specific.canonical} is on the menu, but it is not safe/available for you right now.${reasons?'\n'+reasons:''}`);
+  if(known&&!known.includes(city))addMsg('genie',hing
+   ?`${ask.specific.canonical} ${city} me available nahi hai. ${known.join(', ')} me hai. City switch karun? Boliye: "change my taste to ${known[0]} city".`
+   :`${ask.specific.canonical} is not available in ${city}. It is available in ${known.join(', ')}. Want me to switch city? Say: "change my taste to ${known[0]} city".`);
+  else addMsg('genie',`${ask.specific.canonical} is on the menu, but it is not safe/available for you right now.${reasons?'\n'+reasons:''}`);
   return;}
  if(ask.sweet&&!dishes.length){
   // Explain the whole blocked category; never substitute savoury food
@@ -911,8 +936,10 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
   else if(search.nearest_dessert)addMsg('genie',prefix+(hing
    ?`Is budget me koi meetha nahi mil raha. Sabse paas wala meetha ${search.nearest_dessert.name} hai, ${money(search.nearest_dessert.price)} me.`
    :`No sweet fits that budget near you. The closest sweet is ${search.nearest_dessert.name} at ${money(search.nearest_dessert.price)}.`));
-  else addMsg('genie',prefix+(hing?'Yahan koi meetha available nahi hai.'
-   :'No sweet is available near you right now.'));
+  else{const city=ask.city||state.profile.city;
+   addMsg('genie',prefix+(hing
+    ?`Sweet ${city} me available nahi hai. Delhi, Bengaluru, Pune me hai. City switch karun? Boliye: "change my taste to Delhi city".`
+    :`Sweet is not available in ${city}. It is available in Delhi, Bengaluru, Pune. Want me to switch city? Say: "change my taste to Delhi city".`));}
   return;}
  if((unavailable||(!dishes.length&&ask.query))&&!ask.category&&!ask.protein&&!ask.jain&&!ask.spicy){
   dishes=(await fetchDishes({query:'tasty',limit:30,maxPrice:ask.budget,city:ask.city}))
@@ -926,9 +953,15 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
   dishes.sort((a,b)=>(rank.get(a.name.split(' (')[0])??99)-(rank.get(b.name.split(' (')[0])??99));}
  const seenB=new Set();dishes=dishes.filter(d=>{const base=d.name.split(' (')[0].toLowerCase();const k=(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&!ask.spicy&&ask.query!=='tasty'&&!ask.specific)?base+'|'+d.restaurant_name:base;if(seenB.has(k))return false;seenB.add(k);return true;});
  dishes=dishes.slice(0,6);clearStatus();
- if(!dishes.length){addMsg('genie',ask.specific&&!ask.specific.available
-  ?`${ask.specific.requested} is not on the menu here, and no closest option is safe/available for you right now.`
-  :'Nothing fits that exactly near you right now. Try a little more budget, or tell me another dish.');return;}
+ if(!dishes.length){const city=ask.city||state.profile.city;
+  if(ask.category==='south indian'&&city==='Delhi')
+   addMsg('genie',isHinglish(text.toLowerCase())
+    ?'South indian Delhi me available nahi hai. Mumbai, Bengaluru, Hyderabad, Chennai, Pune me hai. City switch karun? Boliye: "change my taste to Chennai city".'
+    :'South indian is not available in Delhi. It is available in Mumbai, Bengaluru, Hyderabad, Chennai, Pune. Want me to switch city? Say: "change my taste to Chennai city".');
+  else addMsg('genie',ask.specific&&!ask.specific.available
+   ?`${ask.specific.requested} is not on the menu here, and no closest option is safe/available for you right now.`
+   :'Nothing fits that exactly near you right now. Try a little more budget, or tell me another dish.');
+  return;}
  if(note)addMsg('genie',note);
  if(ask.specific&&!ask.specific.available){
   const desc={'Rasmalai':'milky, nutty','Gulab Jamun':'soft, syrupy','Fruit Custard':'creamy, fruity','Chocolate Brownie':'chocolatey','Peanut Chikki':'crunchy, nutty'};
@@ -936,7 +969,16 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
    .map(n=>desc[n]?`**${n}** (${desc[n]})`:`**${n}**`).join(', ');
   addMsg('genie',`${ask.specific.requested} is not on the menu here. Closest available: ${named}. The cards below are the ${ask.specific.closestLabel}, not ${ask.specific.requested}.`);
  }else if(ask.specific?.available){
-  addMsg('genie',`Yes — ${ask.specific.canonical} is available. Here are options:`);
+  const examples=[...new Set(dishes.map(d=>d.name.split(' (')[0]))].slice(0,3).join(', ');
+  addMsg('genie',isHinglish(text.toLowerCase())
+   ?`Haan, ${ask.specific.canonical} ${ask.city||state.profile.city} me available hai: ${examples}. Cards me dekhiye.`
+   :`Yes — ${ask.specific.canonical} is available in ${ask.city||state.profile.city}: ${examples}. Here are options:`);
+ }else if(ask.availability){
+  const label=ask.sweet?'sweet':ask.category||ask.query;
+  const examples=[...new Set(dishes.map(d=>d.name.split(' (')[0]))].slice(0,3).join(', ');
+  addMsg('genie',isHinglish(text.toLowerCase())
+   ?`Haan, ${label} ${ask.city||state.profile.city} me hai: ${examples}.`
+   :`Yes — ${label} is available in ${ask.city||state.profile.city}: ${examples}.`);
  }else{
   const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
   if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push(Math.max(...dishes.map(d=>d.protein_g||0))>=15?'high in protein':'most protein available for your taste');
@@ -1036,10 +1078,17 @@ async function answerOrderQuestion(text){
   addMsg('genie',hing?`Exact address mere paas nahi hai, lekin ye restaurants ${state.profile.city} me hain aur aapki location par delivery available hai:\n${places.map(x=>'• '+x).join('\n')}`
    :`I do not have exact street addresses, but these are in ${state.profile.city} and deliver to you:\n${places.map(x=>'• '+x).join('\n')}`);
   return true;}
- const orderQuestion=/(order id|order-id|live track|tracking|order status|mera order|merko order|mujhe order id|order krunga|order karunga|if i order|will i get|upper order|upar order|already ordered|order kra|order kiya|order kar chuka)/.test(t);
+ const partner=/\b(delivery (partner|boy|rider|person)|rider|delivery wala)\b/.test(t);
+ const orderQuestion=partner||/(order id|order-id|live track|tracking|order status|mera order|merko order|mujhe order id|order krunga|order karunga|if i order|will i get|upper order|upar order|already ordered|order kra|order kiya|order kar chuka)/.test(t);
  if(!orderQuestion)return false;
  const o=await refreshLatestOrder();
- if(!o){addMsg('genie',hing?'Abhi tak koi order place nahi hua hai. Order place hote hi order ID aur live tracking yahin milegi.':'No order has been placed yet. Once you place one, the order ID and live tracking will appear here.');return true;}
+ if(!o){addMsg('genie',partner
+   ?(hing?'Abhi koi order place nahi hua hai, isliye delivery partner assign nahi hua hai.':'No order has been placed yet, so no delivery partner is assigned.')
+   :(hing?'Abhi tak koi order place nahi hua hai. Order place hote hi order ID aur live tracking yahin milegi.':'No order has been placed yet. Once you place one, the order ID and live tracking will appear here.'));return true;}
+ if(partner){addMsg('genie',hing
+   ?`Aapka order ${o.status.replaceAll('_',' ')} hai (${o.restaurant_name||'restaurant'}).${o.remaining_eta_min?' Lagbhag '+o.remaining_eta_min+' min aur lagega.':''} Order ID: ${o.order_id}`
+   :`Your order is ${o.status.replaceAll('_',' ')} (${o.restaurant_name||'restaurant'}).${o.remaining_eta_min?' About '+o.remaining_eta_min+' min to go.':''} Order ID: ${o.order_id}`);
+  showTracking(o.order_id,o.total,o.method,o.items,o.delivery_address,o);return true;}
  const items=(o.items||[]).map(i=>`${i.qty} × ${i.name}`).join(', ');
  const hypothetical=/(krunga|karunga|if i order|will i get|hogi)/.test(t);
  addMsg('genie',hing
@@ -1049,6 +1098,10 @@ async function answerOrderQuestion(text){
 /* ---------- address in chat + human review ---------- */
 function isAddressText(text){
  const t=text.toLowerCase();
+ if(parseAsk(text).cityCommand
+  ||/\b(delivery (partner|boy|rider|person)|rider|delivery wala)\b/.test(t)
+  ||/\b(sweets?|desserts?|methai|mithai|meetha)\b.*\b(hai|available|milega)\b/.test(t))
+  return false;
  if(state.pendingAddressMissing?.length)return true;
  // Bare address during review: "aali village sarita viahr new delhi
  // 110076" is an address, never a dish search.
@@ -1092,6 +1145,31 @@ function renderAddressReview(review){
    btn.textContent='✓ Address sahi hai — confirmed';toast('Address confirmed.');
   }catch(e){btn.disabled=false;toast(cleanReply(e.message));}};
 }
+
+function renderCityConflict(conflict,onChoice){
+ const el=addHTML(`<div class="chips" style="display:flex;gap:8px;margin:8px 0">
+  <button class="pillbtn" data-city-yes type="button">Yes, change to ${esc(conflict.to)}</button>
+  <button class="pillbtn" data-city-no type="button">No, keep ${esc(conflict.from)}</button></div>`);
+ el.querySelector('[data-city-yes]').onclick=()=>{el.remove();
+  onChoice?onChoice(true):handleUserText('yes');};
+ el.querySelector('[data-city-no]').onclick=()=>{el.remove();
+  onChoice?onChoice(false):handleUserText('no');};
+}
+async function resolveCityConflict(yes){
+ const pending=state.pendingCityAsk;if(!pending)return false;
+ state.pendingCityAsk=null;
+ if(yes){
+  const next={...state.profile,city:pending.ask.city};
+  await api('/api/profile',{method:'PUT',body:JSON.stringify(
+   {name:state.name||'',...next,
+    ...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});
+  state.profile=next;state.chatCity=null;
+  localStorage.setItem('twiggy_profile',JSON.stringify(next));
+  refreshHeader();
+ }else state.chatCity=pending.ask.city;
+ await suggestFor(pending.text,pending.ask);
+ return true;
+}
 async function handleUserText(text){
  text=(text||'').trim();if(!text||state.busy)return;
  const chat=ensureChat();
@@ -1102,10 +1180,27 @@ async function handleUserText(text){
  const t=text.toLowerCase();
  try{
   state.busy=true;$('#send').disabled=true;
+  if(state.pendingCityAsk&&/^(yes|haan|ha|ok|okay|change|no|nahi|nahin|keep)[.! ]*$/i.test(text)){
+   await resolveCityConflict(/^(yes|haan|ha|ok|okay|change)/i.test(text));return;}
+  const cityCmd=parseAsk(text).cityCommand;
+  if(cityCmd){
+   const next={...state.profile,city:cityCmd};
+   await api('/api/profile',{method:'PUT',body:JSON.stringify(
+    {name:state.name||'',...next,
+     ...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});
+   state.profile=next;state.chatCity=null;state.pendingCityAsk=null;
+   if(state.lastAsk)state.lastAsk={...state.lastAsk,city:cityCmd};
+   localStorage.setItem('twiggy_profile',JSON.stringify(next));
+   refreshHeader();
+   addMsg('genie',isHinglish(t)
+    ?`Ho gaya — aapki city ${cityCmd} set kar di hai. Ab search ${cityCmd} ke options dikhayega.`
+    :`Done — your city is now ${cityCmd}. Search will show ${cityCmd} options.`);
+   return;}
   if(isAddressText(text)){
    const out=await streamChat(text);
    if(out?.reply)addMsg('genie',cleanReply(out.reply));
    if(out?.address_review)renderAddressReview(out.address_review);
+ if(out?.city_conflict)renderCityConflict(out.city_conflict);
    if(out?.cart){state.cart=out.cart;refreshHeader();}
    return;}
   await applyOrderRestrictions(text);
@@ -1126,6 +1221,16 @@ async function handleUserText(text){
   if(route==='conversational'||route==='general'||route==='unclear'){
    await streamAndRender(text,rawAsk);return;}
   const ask=mergeAsk(rawAsk);
+  if(ask.city&&ask.city!==state.profile.city&&state.chatCity!==ask.city){
+   state.pendingCityAsk={text,ask};
+   addMsg('genie',isHinglish(t)
+    ?`Aapki taste city ${state.profile.city} hai, lekin aapne ${ask.city} bola. Taste city ${ask.city} kar dun?`
+    :`Your taste city is ${state.profile.city}, but you mentioned ${ask.city}. Change your taste city to ${ask.city}?`);
+   renderCityConflict({from:state.profile.city,to:ask.city},
+    yes=>{state.busy=true;resolveCityConflict(yes)
+     .catch(e=>addMsg('genie',cleanReply(e.message)))
+     .finally(()=>{state.busy=false;$('#send').disabled=false;});});
+   return;}
   if(ask.query||ask.budget||ask.kcal||ask.protein||ask.jain){await suggestFor(text,ask);return;}
   if(/\b(sweet|dessert|meetha|mithai|methai|tasty|protein|jain|light|calorie)\b/.test(t)){
    state.lastSuggestions=[];state.lastIntent=t;}

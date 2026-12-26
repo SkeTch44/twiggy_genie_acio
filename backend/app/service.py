@@ -20,7 +20,7 @@ DESSERT_BASES = frozenset({
     'Gulab Jamun', 'Rasmalai', 'Chocolate Brownie', 'Fruit Custard',
     'Peanut Chikki'})
 # Fuzzy: meetha/methaa/mitha/mithai/methai are one word, many spellings.
-_SWEET_RE = re.compile(r'\b(sweet|dessert|m[ei]+th[ai]+s?)\b')
+_SWEET_RE = re.compile(r'\b(sweets?|desserts?|m[ei]+th[ai]+s?)\b')
 # Spicy intent is likewise a hard category: desserts must never appear
 # for "spiecy under 100" (the Fruit Custard/Rasmalai bug).
 SPICY_BASES = frozenset({
@@ -212,14 +212,16 @@ def conversational_reply(message):
 _DISH_MISSPELLINGS = {
     'panner': 'paneer', 'paner': 'paneer', 'pistachio': 'pista',
     'piza': 'pizza', 'biriyani': 'biryani', 'dossa': 'dosa',
-    'noodels': 'noodles', 'sandwitch': 'sandwich', 'burgar': 'burger'}
+    'noodels': 'noodles', 'sandwitch': 'sandwich', 'burgar': 'burger',
+    'dosha': 'dosa', 'dosaa': 'dosa'}
 _GENERIC_FOOD_WORDS = frozenset(
-    'sweet dessert meetha methaa meethaa mitha mithaas mithai methai meethai tasty yummy popular best '
+    'sweet sweets dessert desserts meetha methaa meethaa mitha mithaas mithai methai meethai tasty yummy popular best '
     'ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado '
     'twiggy bhai hoga south north indian continental contimental '
     'dikhao dikha dijiye chahiye khila khilao '
     'protein protien jain light lite halka halki healthy helthy sehatmand chinese chainese chines spicy spiecy spicey teekha teekhi tikha masaledar chatpata breakfast brekfast nashta naashta food khana '
     'something kuch accha nice veg vegetarian nonveg egg eggetarian '
+    'khane khaane ka ki mn man mann dil hai h ho raha rahi '
     'calorie calories kcal low high more less under below within '
     'budget rupees rs near nearby'.split())
 _NON_DISH_WORDS = frozenset(
@@ -267,7 +269,8 @@ def dish_availability(message):
         return None  # explicit ordering, not an availability question
     intent = bool(re.search(
         r'\b(have|available|milega|milta|chahiye|want|wanna|eat|'
-        r'khana hai|hai kya|get me|give me)\b', raw))
+        r'khana hai|hai kya|get me|give me|khane ka (?:mn|man|mann|dil)|'
+        r'(?:mn|man) (?:hai|h|ho raha))\b', raw))
     candidate = raw
     for pattern in (
             r'^(?:does|do|did|is|are|can|could|will|would)\s+'
@@ -277,8 +280,14 @@ def dish_availability(message):
             r'(?:to\s+)?(?:eat|have|order)?\s*',
             r'^(?:mujhe|merko|mujko)\s+',
             r'^(?:eat|have|get me|give me|show me|find me)\s+',
-            r'\s+(?:available|hai kya|milega(?:\s+kya)?|milta hai|'
-            r'chahiye|khana hai|please|near me|nearby)$'):
+            r'\s+(?:available|hai kya|hai|milega(?:\s+kya)?|milta hai|'
+            r'chahiye|khana hai|please|near me|nearby)$',
+            r'\s+(?:khane|khaane)\s+ka\s+(?:mn|man|mann|dil)'
+            r'(?:\s+(?:hai|h|ho raha hai|ho rahi hai))?$',
+            r'\s+(?:in|at|me|mein)\s+(?:delhi|mumbai|bengaluru|bangalore|'
+            r'hyderabad|chennai|pune)$',
+            r'\s+(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|'
+            r'pune)$'):
         candidate = re.sub(pattern, '', candidate).strip()
     tokens = candidate.split()
     if not tokens or any(t in _NON_DISH_WORDS for t in tokens):
@@ -297,8 +306,11 @@ def dish_availability(message):
         base_words = base.casefold().split()
         if content and all(t in base_words for t in content) and (
                 len(content) >= 2 or intent):
-            return {'available': True, 'requested': base,
-                    'canonical': base, 'query': ' '.join(content)}
+            generic = len(content) == 1
+            return {'available': True,
+                    'requested': content[0].title() if generic else base,
+                    'canonical': content[0].title() if generic else base,
+                    'query': ' '.join(content)}
     vocab = {w for base in bases for w in base.casefold().split()}
     unknown = [t for t in content if t not in vocab]
     if not unknown and not intent and len(content) < 2:
@@ -334,7 +346,7 @@ def dish_availability(message):
 
 
 _CATEGORIES = (
-    ('sweet', r'\b(sweet|dessert|m[ei]+th[ai]+s?)\b'),
+    ('sweet', r'\b(sweets?|desserts?|m[ei]+th[ai]+s?)\b'),
     ('spicy', r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b'),
     ('south indian', r'\bsouth ?indian\b'),
     ('north indian', r'\bnorth ?indian\b'),
@@ -350,6 +362,73 @@ _CATEGORIES = (
 _CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Chennai', 'Pune')
 _DESSERT_NAMES = ('gulab jamun', 'rasmalai', 'chocolate brownie',
                   'fruit custard', 'peanut chikki')
+
+def city_in_message(message=''):
+    """Explicit city in a food ask: "sweet in Hyderabad", "sweet
+    Hyderabad", "Hyderabad me methai". Bare city counts only with a
+    food/category/dish signal, so addresses stay addresses."""
+    text = (message or '').casefold()
+    for city in _CITIES:
+        if re.search(rf'\b(?:in|at)\s+{city.casefold()}\b|'
+                     rf'\b{city.casefold()}\s+(?:me|mein)\b', text):
+            return city
+    if category_of(message) or dish_availability(message):
+        for city in _CITIES:
+            if re.search(rf'\b{city.casefold()}\b', text):
+                return city
+    return None
+
+
+def city_command(message=''):
+    """Profile city command, never an address: "change my taste to
+    delhi city", "meri city Delhi kar do", "set city to Pune"."""
+    text = ' '.join(re.sub(r'[^a-z ]+', ' ',
+                           (message or '').casefold()).split())
+    cities = '|'.join(c.casefold() for c in _CITIES)
+    match = (
+        re.fullmatch(rf'(?:please )?(?:change|set|update|switch) '
+                     rf'(?:my )?(?:taste|city|location|profile)? ?'
+                     rf'(?:to )?({cities})(?: city)?', text)
+        or re.fullmatch(rf'(?:meri|mera|my) (?:city|location|taste) '
+                        rf'({cities})(?: city)? (?:kar do|kardo|set karo)',
+                        text)
+        or re.fullmatch(rf'city ({cities})(?: city)? '
+                        rf'(?:kar do|kardo|set karo|change karo)', text))
+    return match.group(1).title() if match else None
+
+
+def availability_question(message=''):
+    """Yes/no availability ask: "sweets hai?", "dosa milega kya",
+    "is sweet available". Cards may follow a yes; a no stays honest."""
+    text = (message or '').casefold()
+    return bool(re.search(
+        r'\b(hai kya|hai\?|available|milega|milta hai|milti hai|'
+        r'get karo|do you have|does .* have)\b', text)
+        or re.search(r'\bhai\s*\?\s*$', text))
+
+
+def cities_with(query=''):
+    """Cities whose catalog actually has this category/dish, so an
+    empty city answer can offer a real switch instead of substitutes."""
+    q = (query or '').casefold()
+    if _is_sweet_query(q):
+        bases = DESSERT_BASES
+    elif _SPICY_RE.search(q):
+        bases = SPICY_BASES
+    else:
+        bases = next((CATEGORY_BASES[name] for name in CATEGORY_BASES
+                      if name in q), None)
+    found = []
+    for city in _CITIES:
+        names = {_base_name(d['name']) for d in store.dishes
+                 if store.r_by_id[d['restaurant_id']]['city'] == city}
+        if bases is not None:
+            hit = bool(names & set(bases))
+        else:  # named dish / generic word: dosa, biryani, paneer...
+            hit = any(q in name.casefold() for name in names)
+        if hit:
+            found.append(city)
+    return found
 
 
 def category_of(message=''):
@@ -454,6 +533,14 @@ def classify_intent(message, *, has_last_ask=False):
     if kind:
         return {'intent': 'conversational', 'kind': kind,
                 'evidence': 'anchored conversational phrase'}
+    city = city_command(message)
+    if city:
+        return {'intent': 'profile', 'kind': 'city',
+                'evidence': 'city command', 'city': city}
+    if re.search(r'\b(delivery (partner|boy|rider|person)|rider|'
+                 r'delivery wala)\b', text):
+        return {'intent': 'order', 'kind': 'delivery_partner',
+                'evidence': 'delivery partner status question'}
     modifier = modifier_only(message)
     if modifier:
         return {'intent': 'modifier', 'kind': 'modifier',
@@ -653,6 +740,16 @@ class Store:
         with self.engine.begin() as conn:
             conn.execute(db.users.update().where(db.users.c.id == user['id']).values(profile=merged))
         return merged
+
+    def set_city(self, user, city):
+        # City command in chat: touch only the city, keep taste intact.
+        with self.engine.begin() as conn:
+            row = conn.execute(select(db.users.c.profile).where(
+                db.users.c.id == user['id'])).mappings().one()
+            profile = {**row['profile'], 'city': city}
+            conn.execute(db.users.update().where(
+                db.users.c.id == user['id']).values(profile=profile))
+        return city
 
     def revoke_token(self, user):
         with self.engine.begin() as conn:
