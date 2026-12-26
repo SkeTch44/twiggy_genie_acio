@@ -820,6 +820,66 @@ class GenieRuntime:
                     extra={'order': order})
 
 
+            context_kind = service.order_context_request(message)
+            if context_kind:
+                # "Preview the order in Genie again" / "have you
+                # orderd": answer from plate or last order, never
+                # craving clarify, never mutate beyond a preview.
+                items = (cart or {}).get('items') or []
+                order = latest.get('order')
+                hing = mirror or bool(re.search(
+                    r'\b(kya|dikhao|hua)\b', text))
+                summary = ', '.join(
+                    f"{i['qty']} \u00d7 {i['name']}" for i in items)
+                if context_kind == 'preview' and items:
+                    preview = await run_in_threadpool(
+                        service.preview_order, profile)
+                    if 'error' not in preview:
+                        session['step'] = 'review'
+                        return deterministic(
+                            (f'Ye raha order preview \u2014 {summary}, '
+                             f"total \u20b9{preview['total']}. Review "
+                             'card me address confirm karke payment '
+                             'choose kijiye.' if hing else
+                             f'Here is your order preview \u2014 '
+                             f"{summary}, total \u20b9{preview['total']}. "
+                             'Confirm the address on the review card, '
+                             'then choose payment.'),
+                            extra={'preview': preview,
+                                   'step': 'review'})
+                if order:
+                    o_items = ', '.join(
+                        f"{i['qty']} \u00d7 {i['name']}"
+                        for i in order.get('items') or [])
+                    status = order['status'].replace('_', ' ')
+                    return deterministic(
+                        (f'Haan, order place ho chuka hai \u2014 '
+                         f"{o_items}, total \u20b9{order['total']}, "
+                         f'status {status}. Order ID: '
+                         f"{order['order_id']}" if hing else
+                         f'Yes \u2014 your order is already placed: '
+                         f"{o_items}, total \u20b9{order['total']}, "
+                         f'status {status}. Order ID: '
+                         f"{order['order_id']}"),
+                        extra={'order': order})
+                if items:
+                    return deterministic(
+                        (f'Abhi order place nahi hua hai \u2014 plate '
+                         f'me {summary} hai, total '
+                         f"\u20b9{(cart or {}).get('total')}. "
+                         '"Preview the order" boliye to review khol '
+                         'dunga.' if hing else
+                         f'Not ordered yet \u2014 your plate has '
+                         f"{summary}, total \u20b9{(cart or {}).get('total')}. "
+                         'Say "preview the order" and I will open '
+                         'the review.'))
+                return deterministic(
+                    'Abhi plate khali hai aur koi order place nahi '
+                    'hua hai, isliye preview dikhane ko kuch nahi '
+                    'hai.' if hing else
+                    'Your plate is empty and no order has been '
+                    'placed yet, so there is nothing to preview.')
+
             history_limit = service.order_history_request(message)
             if history_limit:
                 # Past orders from SQL, own orders only; a question

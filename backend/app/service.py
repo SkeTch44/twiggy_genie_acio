@@ -570,6 +570,27 @@ def order_history_request(message):
     return 5
 
 
+_ORDER_CONTEXT_RE = re.compile(
+    r'\b(preview( the| my)? order|order preview|preview dikhao|'
+    r'order preview dikhao|show( me)?( the| my)? preview|'
+    r'review dikhao|order review dikhao)\b')
+_ORDER_STATUS_Q_RE = re.compile(
+    r'\b(have you order(?:e)?d|did you order|order hua kya|'
+    r'order ho gaya kya|kya order ho gaya|mera order hua|'
+    r'order placed hai kya|order place hua kya)\b')
+
+def order_context_request(message):
+    """'preview' / 'status' for plate-or-last-order questions, else
+    None. Never a craving clarify: the answer comes from the cart
+    or the latest placed order."""
+    text = _chat_text(message)
+    if _ORDER_CONTEXT_RE.search(text):
+        return 'preview'
+    if _ORDER_STATUS_Q_RE.search(text):
+        return 'status'
+    return None
+
+
 _ORDER_RE = re.compile(
     r'\b(order it|order this|order my above|just order|place (the )?order|'
     r'order karo|order kar do|order krunga|order karunga|add to cart|'
@@ -620,6 +641,11 @@ def classify_intent(message, *, has_last_ask=False):
     if city:
         return {'intent': 'profile', 'kind': 'city',
                 'evidence': 'city command', 'city': city}
+    context = order_context_request(message)
+    if context:
+        return {'intent': 'order', 'kind': f'order_{context}',
+                'evidence': 'preview/status question about plate '
+                            'or last order'}
     history = order_history_request(message)
     if history:
         return {'intent': 'order', 'kind': 'order_history',

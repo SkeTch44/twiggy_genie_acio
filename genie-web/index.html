@@ -832,7 +832,7 @@ function specificAsk(text){
   .replace(/\s+(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)$/,'')
   .trim();
  const generic=new Set('suggest suggestion sweet sweets sweetsz sweetz dessert desserts meetha methaa meethaa mitha mithaas mithai methai meethai ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado dikhao dikha dijiye chahiye khila khilao twiggy bhai hoga south north indian continental contimental tasty yummy popular best protein protien jain light lite halka halki healthy helthy sehatmand chinese chainese chines spicy spiecy spicey teekha teekhi tikha masaledar chatpata breakfast brekfast nashta naashta food khana something kuch accha nice veg vegetarian nonveg egg eggetarian khane khaane ka ki mn man mann dil hai h ho raha rahi calorie calories calori kcal low kam high more less under below within budget rupees rs near nearby'.split(' '));
- const nonDish=new Set('order orders id track tracking cart address location restaurant resturant price cost payment delivery time status why where who when how what which cancel refund coupon offer discount compare these this that it first second third cheaper options option show menu list else hello hi hey thanks thank you ok okay yes no again repeat same previous last checkout preview review confirm'.split(' '));
+ const nonDish=new Set('order orders id track tracking cart address location restaurant resturant price cost payment delivery time status why where who when how what which cancel refund coupon offer discount compare these this that it first second third cheaper options option show menu list else hello hi hey thanks thank you ok okay yes no again repeat same previous last checkout preview review confirm genie'.split(' '));
  const tokens=cand.split(' ').filter(Boolean);
  if(!tokens.length||tokens.some(t=>nonDish.has(t)))return null;
  const content=tokens.filter(t=>!generic.has(t));
@@ -1182,10 +1182,12 @@ async function answerOrderQuestion(text){
    :`I do not have exact street addresses, but these restaurants are here:\n${places.map(x=>'• '+x).join('\n')}`);
   return true;}
  const partner=/\b(delivery (partner|boy|rider|person)|rider|delivery wala)\b/.test(t);
- const orderQuestion=partner||/(order id|order-id|live track|tracking|order status|mera order|merko order|mujhe order id|order krunga|order karunga|if i order|will i get|upper order|upar order|already ordered|order kra|order kiya|order kar chuka)/.test(t);
+ const orderQuestion=partner||/(have you order(e)?d|did you order|order hua kya|order ho gaya kya|kya order ho gaya|mera order hua|order id|order-id|live track|tracking|order status|mera order|merko order|mujhe order id|order krunga|order karunga|if i order|will i get|upper order|upar order|already ordered|order kra|order kiya|order kar chuka)/.test(t);
  if(!orderQuestion)return false;
  const o=await refreshLatestOrder();
- if(!o){addMsg('genie',partner
+ if(!o){const plate=state.plateItems.length?state.plateItems:(state.cart?.items||[]);
+  if(plate.length&&!partner){addMsg('genie',hing?'Abhi order place nahi hua hai — plate me items hain. "Preview the order" boliye to review khol dunga.':'Not ordered yet — your plate has items. Say "preview the order" and I will open the review.');return true;}
+  addMsg('genie',partner
    ?(hing?'Abhi koi order place nahi hua hai, isliye delivery partner assign nahi hua hai.':'No order has been placed yet, so no delivery partner is assigned.')
    :(hing?'Abhi tak koi order place nahi hua hai. Order place hote hi order ID aur live tracking yahin milegi.':'No order has been placed yet. Once you place one, the order ID and live tracking will appear here.'));return true;}
  if(partner){addMsg('genie',hing
