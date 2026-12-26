@@ -19,3 +19,12 @@ def test_cart_ui_and_mcp_sync():
     assert not out.get('error'),out
     cart=c.get('/api/cart',headers=h).json()
     assert cart['items'][0]['qty']==2 and cart['total']>0 and cart['restaurant_name']
+
+def test_cart_review_never_fails_silently():
+    s=pathlib.Path('genie-web/index.html').read_text()
+    # Preview errors are caught and shown in chat (was: unhandled
+    # rejection, drawer closed, "Here is your review:" then nothing).
+    assert 'Your cart is unchanged — tap Review and order to try again.' in s
+    assert "rb.textContent='Opening review…'" in s
+    assert 'Review did not open' in s
+    assert "el?.scrollIntoView({behavior:'smooth',block:'end'})" in s

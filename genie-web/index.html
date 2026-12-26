@@ -1528,11 +1528,19 @@ async function orderDish(dish,btn=null){
  finally{state.busy=false;}
 }
 async function showReviewFromCart(dish=null){
- const p=await api('/api/orders/preview',{method:'POST'});
- if(p.error){addMsg('genie',humanReason(p.message||'Your plate needs a look before ordering.'));return;}
+ // Never fail silently: a preview error (network, closed place, budget)
+ // must land in chat, not as an unhandled rejection after the drawer
+ // already closed. Returns true only when the review card is shown.
+ let p;
+ try{p=await api('/api/orders/preview',{method:'POST'});}
+ catch(e){addMsg('genie',cleanReply(e.message)+' Your cart is unchanged — tap Review and order to try again.');return null;}
+ if(p.error){addMsg('genie',humanReason(p.message||'Your plate needs a look before ordering.'));return null;}
  state.preview={...p,eta_min:p.eta_min??dish?.eta_min,
   distance_km:p.distance_km??dish?.distance_km};
- state.previewFromChat=false;state.step='review';showReview(state.preview);
+ state.previewFromChat=false;state.step='review';
+ const el=showReview(state.preview);
+ el?.scrollIntoView({behavior:'smooth',block:'end'});
+ return el;
 }
 function addressLine(a){
  return `${a.recipient_name} · ${a.phone} — ${a.address_line}${a.landmark?', near '+a.landmark:''}, ${a.city}${a.pincode?' '+a.pincode:''}`;}
@@ -1687,6 +1695,7 @@ function showReview(p){
  el.querySelector('[data-pay="qr"]').onclick=choosePay(()=>showQR(p,el));
  loadAddresses().then(()=>{renderAddresses();gate();});
  gate();
+ return el;
 }
 function drawDemoQR(canvas,text){
  const n=29,s=canvas.width/n,ctx=canvas.getContext('2d');
@@ -1817,7 +1826,15 @@ async function renderDrawer(){
    :await api(`/api/cart/add?dish_id=${encodeURIComponent(id)}&quantity=${qty}&operation=set_quantity`,{method:'POST'});
   if(out.error)toast(humanReason(out.message||'Could not change that.'));else{state.cart=out;state.plateItems=[];}renderDrawer();});
  const rb=d.querySelector('#reviewBtn');
- if(rb)rb.onclick=async()=>{closeOverlays();addMsg('genie','Here is your review:');await showReviewFromCart();};
+ if(rb)rb.onclick=async()=>{
+  if(rb.disabled)return;rb.disabled=true;rb.textContent='Opening review…';
+  $('#connectionPage')?.classList.remove('open');
+  const reviewEl=await showReviewFromCart();
+  if(reviewEl){closeOverlays();
+   const msg=addMsg('genie','Here is your review:');
+   reviewEl.parentElement.insertBefore(msg,reviewEl);scrollEnd();}
+  else{rb.disabled=false;rb.textContent='Review and order';
+   toast('Review did not open — see the message in chat, then tap again.');}};
 }
 async function renderOrders(){
  const d=$('#drawer');
