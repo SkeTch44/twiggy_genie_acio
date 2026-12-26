@@ -19,7 +19,8 @@ ORDER_STEPS = ["placed", "preparing", "out_for_delivery", "delivered"]
 DESSERT_BASES = frozenset({
     'Gulab Jamun', 'Rasmalai', 'Chocolate Brownie', 'Fruit Custard',
     'Peanut Chikki'})
-_SWEET_RE = re.compile(r'\b(sweet|dessert|meetha|mithaas|mithai|methai|meethai)\b')
+# Fuzzy: meetha/methaa/mitha/mithai/methai are one word, many spellings.
+_SWEET_RE = re.compile(r'\b(sweet|dessert|m[ei]+th[ai]+s?)\b')
 # Spicy intent is likewise a hard category: desserts must never appear
 # for "spiecy under 100" (the Fruit Custard/Rasmalai bug).
 SPICY_BASES = frozenset({
@@ -30,6 +31,29 @@ SPICY_BASES = frozenset({
     'Dabeli', 'Chicken Kathi Roll', 'Sprouts Chaat', 'Chole Bhature',
     'Masala Dosa'})
 _SPICY_RE = re.compile(r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b')
+# Every category word is a hard filter, never a ranking hint with a
+# generic tasty fill (sweet->chaat, spicy->dessert, protein->9g dish).
+CATEGORY_BASES = {
+    'healthy': frozenset(retrieval.SYNONYMS['healthy']),
+    'light': frozenset(retrieval.SYNONYMS['light']),
+    'breakfast': frozenset(retrieval.SYNONYMS['breakfast']),
+    'chinese': frozenset(retrieval.SYNONYMS['chinese']),
+    'south indian': frozenset(retrieval.SYNONYMS['south indian']),
+    'north indian': frozenset(retrieval.SYNONYMS['north indian']),
+    'continental': frozenset(retrieval.SYNONYMS['continental']),
+}
+_CATEGORY_RE = {
+    'healthy': re.compile(r'\b(healthy|helthy|sehatmand)\b'),
+    'light': re.compile(r'\b(light|lite|halka|halki)\b'),
+    'breakfast': re.compile(r'\b(breakfast|brekfast|nashta|naashta)\b'),
+    'chinese': re.compile(r'\b(chinese|chainese|chines)\b'),
+    'south indian': re.compile(r'\b(south ?indian)\b'),
+    'north indian': re.compile(r'\b(north ?indian)\b'),
+    'continental': re.compile(r'\b(continental|contimental)\b'),
+}
+_JAIN_RE = re.compile(r'\bjain\b')
+_PROTEIN_RE = re.compile(r'\b(protein|protien)\b')
+_LOW_CAL_RE = re.compile(r'\b(low[ -]?calorie|low[ -]?calori|kam calorie)\b')
 
 
 def _is_sweet_query(query):
@@ -103,10 +127,11 @@ _DISH_MISSPELLINGS = {
     'piza': 'pizza', 'biriyani': 'biryani', 'dossa': 'dosa',
     'noodels': 'noodles', 'sandwitch': 'sandwich', 'burgar': 'burger'}
 _GENERIC_FOOD_WORDS = frozenset(
-    'sweet dessert meetha mithaas mithai methai meethai tasty yummy popular best '
+    'sweet dessert meetha methaa meethaa mitha mithaas mithai methai meethai tasty yummy popular best '
     'ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado '
+    'twiggy bhai hoga south north indian continental contimental '
     'dikhao dikha dijiye chahiye khila khilao '
-    'protein jain light healthy chinese spicy spiecy spicey teekha teekhi tikha masaledar chatpata breakfast food khana '
+    'protein protien jain light lite halka halki healthy helthy sehatmand chinese chainese chines spicy spiecy spicey teekha teekhi tikha masaledar chatpata breakfast brekfast nashta naashta food khana '
     'something kuch accha nice veg vegetarian nonveg egg eggetarian '
     'calorie calories kcal low high more less under below within '
     'budget rupees rs near nearby'.split())
@@ -566,6 +591,11 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
     etas = {}
     sweet = _is_sweet_query(q)
     spicy = bool(_SPICY_RE.search(q))
+    categories = [name for name, pattern in _CATEGORY_RE.items()
+                  if pattern.search(q)]
+    jain = bool(_JAIN_RE.search(q))
+    protein = bool(_PROTEIN_RE.search(q))
+    low_cal = bool(_LOW_CAL_RE.search(q))
     nearest_dessert = None  # cheapest eligible sweet above the price cap
     price_cap = min(1_000_000 if user.get('_budget_override') else user.get('budget', 1_000_000), max_price if max_price is not None else 1_000_000)
     with store.engine.connect() as conn:
@@ -597,6 +627,17 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
                 continue  # sweet means dessert only, never chaat
             if spicy and _base_name(d['name']) not in SPICY_BASES:
                 continue  # spicy means spicy/chaat only, never dessert
+            if any(_base_name(d['name']) not in CATEGORY_BASES[name]
+                   for name in categories):
+                continue
+            if jain and not (d['veg_type'] == 'veg' and d['jain_friendly']):
+                continue
+            kcal, protein_g = dish_calories(d['name'])
+            if protein and protein_g < 15:
+                continue  # "high protein" label needs >=15g, honestly
+            if low_cal and (kcal > 350
+                            or _base_name(d['name']) in DESSERT_BASES):
+                continue
             if d['price'] > price_cap:
                 if sweet and (nearest_dessert is None
                               or d['price'] < nearest_dessert['price']):
@@ -632,7 +673,7 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
             grouped.setdefault(r['id'], []).append(i)
     best = {}
     for ids in grouped.values():
-        if 'protein' in q:
+        if protein:
             ids.sort(key=lambda i: (-dish_calories(candidates[i][0]['name'])[1],
                                     -scores[i], candidates[i][0]['price'], i))
         elif 'jain' in q or 'light' in q:

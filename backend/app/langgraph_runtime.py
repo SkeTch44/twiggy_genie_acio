@@ -49,7 +49,7 @@ def _message_text(message) -> str:
 
 HINGLISH_MARKERS = frozenset(
     'bhai mujhe chahiye khila kuch accha kar do nahi hai ke andar bina '
-    'wala wali dost meetha mithai methai ujhe achi khana order isko kitne merko dijiye krunga kra kha resturant upper nhi ander btaon hogi ye'.split())
+    'wala wali dost meetha methaa meethaa mitha mithai methai ujhe achi khana order isko kitne merko dijiye krunga kra kha resturant upper nhi ander btaon hogi ye'.split())
 
 
 def _allergen_blocks(reasons):
@@ -217,7 +217,7 @@ class TurnResult:
                         or any(w in context for w in
                                dish.casefold().split() if len(w) > 3)
                         or (any(w in context for w in
-                                ('sweet', 'dessert', 'meetha', 'mithai', 'methai', 'meethai'))
+                                ('sweet', 'dessert', 'meetha', 'mithai', 'methai', 'meethai', 'methaa', 'meethaa', 'mitha'))
                             and dish.casefold().split(' (')[0] in (
                                 'gulab jamun', 'rasmalai',
                                 'chocolate brownie', 'fruit custard',
@@ -350,7 +350,7 @@ async def place_via_mcp(token, confirmation_id):
 
 
 _SWEET_WORDS = ('sweet', 'dessert', 'meetha', 'mithaas', 'mithai',
-                'methai', 'meethai')
+                'methai', 'meethai', 'methaa', 'meethaa', 'mitha')
 _DESSERT_NAMES = ('gulab jamun', 'rasmalai', 'chocolate brownie',
                   'fruit custard', 'peanut chikki')
 
@@ -880,7 +880,7 @@ class GenieRuntime:
                 self.run_turn(token, user_id, self.checkpointer, message,
                               emit=emit, memory=memory, **_extra), 60)
             category = next((word for word in (
-                'sweet', 'dessert', 'meetha', 'mithai', 'methai', 'tasty',
+                'sweet', 'dessert', 'meetha', 'mithai', 'methai', 'methaa', 'meethaa', 'mitha', 'tasty',
                 'protein', 'jain',
                 'light', 'calorie') if word in text), None)
             if category:
@@ -889,13 +889,13 @@ class GenieRuntime:
                     # New category, no results: old cards are dead context.
                     session['last_search'] = None
                 if category not in ('sweet', 'dessert', 'meetha', 'mithai',
-                                    'methai'):
+                                    'methai', 'methaa', 'meethaa', 'mitha'):
                     session['blocked_sweets'] = []
             if out.get('suggestions'):
                 session['last_search'] = {
                     'query': message, 'suggestions': out['suggestions']}
             if out.get('blocked_matches') and category in (
-                    'sweet', 'dessert', 'meetha', 'mithai', 'methai'):
+                    'sweet', 'dessert', 'meetha', 'mithai', 'methai', 'methaa', 'meethaa', 'mitha'):
                 session['blocked_sweets'] = out['blocked_matches']
             if out.get('cart') is not None:
                 session['cart'] = out['cart']

@@ -583,6 +583,21 @@ excluded always), retrieval synonyms, runtime and UI parser.
 
 ---
 
+## 30. Category precision was hand-tested, one bug at a time (26 Dec)
+
+Sweet, spicy and methai each failed in the user's hands because
+category words were ranking hints with generic fill. Fix: every
+category is a hard filter in service search (jain flag, healthy/
+light/breakfast/chinese bases, protein >=15g, low calorie <=350 kcal
+non-dessert), Hinglish/typo spellings map to the canonical category
+in retrieval and the UI parser, and the UI no longer substitutes
+generic tasty dishes for an empty category. Guarded by
+`tests/test_category_precision.py`: 12 categories (incl. south/north indian, chinese,
+continental) x 39 spellings x 3 budgets x 4 profiles = 468 cases with a catalog oracle, so
+precision is checked by machine, not by the user's hand.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs
