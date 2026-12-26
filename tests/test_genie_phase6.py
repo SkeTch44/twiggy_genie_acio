@@ -54,7 +54,9 @@ def test_approval_and_memory_survive_runtime_recreation():
         b = langgraph_runtime.GenieRuntime(checkpointer=object(), run_turn=turn, place=place)
         assert (await b.approve(token, uid, 'cfm_test'))['order_id'] == 'ord_test'
         c = langgraph_runtime.GenieRuntime(checkpointer=object(), run_turn=turn, place=place)
-        await c.chat(token, uid, 'my last order')
+        # 'my last order' is deterministic history now; memory path
+        # is exercised via a status question instead.
+        await c.chat(token, uid, 'mera order kahan hai')
         assert seen[0]['receipt'] is None
         assert seen[0]['last_placed_order'] is None
         assert seen[1]['receipt']['items'][0]['dish_id'] == 'D0001'

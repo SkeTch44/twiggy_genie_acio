@@ -864,6 +864,7 @@ function classifyIntent(text,ask=parseAsk(text)){
  if(isConversational(text))return 'conversational';
  if(ask.cityCommand)return 'profile';
  if(/\b(delivery (partner|boy|rider|person)|rider|delivery wala)\b/.test(t))return 'order';
+ if(/\b(order history|orders? (ke )?details?|(last|previous|recent|pichle|pichla) (\d+ )?orders?|mere orders dikhao)\b/.test(t))return 'order';
  if(/^(ye|yeh|ye wala|this|it|restaurant|resturant|me resturant|ye restaurant|ye resturant|the restaurant|this restaurant)( (kha|kaha|kahan|where))( (h|hai|he|is))?[?.!]*$/.test(t))return 'general';
  if(ask.modifierOnly)return 'modifier';
  if(/\b(delivery (charge|fee|cost|time)|how long.*deliver|payment|pay kaise|how does (this|it|twiggy|genie) work|kaise kaam karta|order kaise karu|how do i order|minimum order|refund|coupon)\b/.test(t))return 'general';

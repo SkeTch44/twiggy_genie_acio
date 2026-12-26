@@ -809,6 +809,44 @@ class GenieRuntime:
                      f'{eta_text} Order ID: {order["order_id"]}'),
                     extra={'order': order})
 
+
+            history_limit = service.order_history_request(message)
+            if history_limit:
+                # Past orders from SQL, own orders only; a question
+                # never mutates the cart.
+                orders = (await run_in_threadpool(
+                    service.list_orders, profile))['orders'][:history_limit]
+                if not orders:
+                    return deterministic(
+                        'Abhi tak aapka koi order nahi hai. Kuch '
+                        'khana hai to craving bataiye.' if mirror else
+                        'You have no orders yet. Tell me a craving '
+                        'and I will find options.',
+                        extra={'orders': []})
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                lines = []
+                for i, o in enumerate(orders, 1):
+                    when = datetime.fromtimestamp(
+                        o['placed_at'], ZoneInfo('Asia/Kolkata')
+                    ).strftime('%d %b %Y, %I:%M %p IST')
+                    items = ', '.join(
+                        f"{it['qty']} × {it['name']}"
+                        for it in o['items'])
+                    lines.append(
+                        f"{i}. {when} — {items} — "
+                        f"{o.get('restaurant_name') or 'restaurant'} — "
+                        f"₹{o['total']} — "
+                        f"{o['status'].replace('_', ' ')} — "
+                        f"Order ID: {o['order_id']}")
+                head = (f'Aapke last {len(orders)} order:'
+                        if mirror else
+                        f'Your last {len(orders)} order'
+                        f'{"s" if len(orders) != 1 else ""}:')
+                return deterministic(
+                    head + '\n' + '\n'.join(lines),
+                    extra={'orders': orders})
+
             # City conflict: mentioning another city than the saved
             # taste city asks first. Yes persists + continues the
             # original request; No keeps taste and uses that city for

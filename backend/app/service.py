@@ -534,6 +534,36 @@ def modifier_only(message=''):
             'spicy_wala': spicy_wala, 'restriction': restriction}
 
 
+_ORDER_HISTORY_RE = re.compile(
+    r'\b(order history|orders? (ke )?details?|details? of (my )?(last|previous|recent)|'
+    r'(last|previous|recent|pichle|pichla|purane) (\d+ |one |two |three |four |five |six |seven |eight |nine |ten |ek |do |teen |char |paanch |panch )?orders?|'
+    r'(mere|mera|my) (last |pichle |previous )?(\d+ )?orders? (dikhao|batao|details?|history)|'
+    r'orders? (dikhao|batao)|mera last order kya tha|last order kya tha)\b')
+_ORDER_COUNTS = {'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,
+                 'seven':7,'eight':8,'nine':9,'ten':10,'ek':1,'do':2,
+                 'teen':3,'char':4,'paanch':5,'panch':5}
+
+def order_history_request(message):
+    """Limit for a past-orders ask, or None. Details/history only:
+    cancel/track/status keep their own routes, never hijacked."""
+    text = _chat_text(message)
+    if re.search(r'\b(cancel|track|tracking|status|reorder)\b', text) \
+            and not re.search(r'\b(details?|history)\b', text):
+        return None
+    if not _ORDER_HISTORY_RE.search(text):
+        return None
+    m = re.search(r'\b(\d{1,2})\s+orders?\b', text)
+    if m:
+        return max(1, min(10, int(m.group(1))))
+    for word, n in _ORDER_COUNTS.items():
+        if re.search(rf'\b{word}\s+orders?\b', text):
+            return n
+    if re.search(r'\b(last|pichla) order\b', text) and not re.search(
+            r'\b(orders|history|pichle)\b', text):
+        return 1
+    return 5
+
+
 _ORDER_RE = re.compile(
     r'\b(order it|order this|order my above|just order|place (the )?order|'
     r'order karo|order kar do|order krunga|order karunga|add to cart|'
@@ -581,6 +611,10 @@ def classify_intent(message, *, has_last_ask=False):
     if city:
         return {'intent': 'profile', 'kind': 'city',
                 'evidence': 'city command', 'city': city}
+    history = order_history_request(message)
+    if history:
+        return {'intent': 'order', 'kind': 'order_history',
+                'evidence': 'past orders details ask', 'limit': history}
     if re.search(r'\b(delivery (partner|boy|rider|person)|rider|'
                  r'delivery wala)\b', text):
         return {'intent': 'order', 'kind': 'delivery_partner',
