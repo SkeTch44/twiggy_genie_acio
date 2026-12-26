@@ -557,6 +557,22 @@ list, tracking and the chat reply — never the raw query.
 
 ---
 
+## 28. Sidebar panels + completed order stays on plate (26 Dec)
+
+My orders and Group order both opened the Your plate drawer (one
+`openDrawer` for every nav button), the plate drawer still said
+"Inside your ₹10,00,000 budget" for no-limit users, and a delivered
+order's items stayed on the plate ready to review again — plate state
+was never cleared after placement, so the drawer re-synced it to cart.
+
+Fix: drawer takes a mode — plate / orders / group, one panel each.
+New `GET /api/orders` list (tap an order → tracking in chat; delivered
+shows ✓ Completed with a separate Reorder button). Group section moved
+out of the plate drawer into its own panel. Plate + cart clear on
+successful placement. No-limit budget wording everywhere in the UI.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

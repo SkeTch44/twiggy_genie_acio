@@ -301,6 +301,11 @@ def place(confirmation_id: str, address_id: str | None = None,
                                address_id=address_id, require_address=True)
 
 
+@app.get("/api/orders")
+def orders(authorization: str | None = Header(None)):
+    return service.list_orders(_auth(authorization))
+
+
 @app.get("/api/orders/latest")
 def latest_order(authorization: str | None = Header(None)):
     return service.latest_order(_auth(authorization))

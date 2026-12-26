@@ -971,6 +971,12 @@ def order_status(user, order_id):
         return _order_response(order, status, user)
 
 
+def list_orders(user):
+    return {'orders': [{**_order_response(o, _status(o), user),
+                        'placed_at': o['placed_at']}
+                       for o in store.orders_for(user)]}
+
+
 def latest_order(user):
     """Most recent placed order, whichever UI/agent route placed it."""
     orders = store.orders_for(user)
