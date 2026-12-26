@@ -715,7 +715,15 @@ function compareTable(dishes){
   <tbody>${dishes.map(row).join('')}</tbody></table></div>`;
 }
 const CATALOG_BASES=['Aloo Paratha','Bhel Puri','Butter Chicken','Chettinad Chicken','Chicken Kathi Roll','Chilli Paneer','Chocolate Brownie','Chole Bhature','Crab Masala','Dabeli','Dal Makhani','Egg Biryani','Egg Fried Rice','Fish Fry','Fruit Custard','Grilled Chicken Bowl','Gulab Jamun','Hyderabadi Chicken Biryani','Idli Sambar','Jeera Rice','Kadai Paneer','Kung Pao Chicken','Lemon Rice','Masala Dosa','Medu Vada','Millet Khichdi','Mutton Biryani','Mysore Masala Dosa','Paneer Biryani','Paneer Butter Masala','Paneer Tikka Salad','Pani Puri','Pav Bhaji','Peanut Chikki','Prawn Curry','Quinoa Salad','Rasmalai','Rava Upma','Rogan Josh','Schezwan Fried Rice','Sprouts Chaat','Vada Pav','Veg Dum Biryani','Veg Hakka Noodles','Veg Manchurian','Veg Thali'];
+function isConversational(text){
+ // Mirror of backend conversational_reply: greeting/intro/help/
+ // thanks/bye are talk, not dishes. Anchored, so food asks pass.
+ let t=text.toLowerCase().replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim()
+  .replace(/^(hi|hy|hello|hey|namaste|genie|twiggy bhai) (?=(tell|who|what|how|help|tum|aap|apne|kaise|kaisi|kya|madad|introduce)\b)/,'');
+ return /^(tell me about (your ?self|you)|introduce yourself|who are you|what is your name|tum kaun ho|aap kaun ho|tumhara naam kya hai|aapka naam kya hai|apne baa?re? (mein|me) batao|apna intro do|what can you do|what do you do|tum kya kar sakte ho|aap kya kar sakte ho|help( me)?|madad karo|meri madad karo|how are you( doing)?|kaise ho|kaisi ho|kya haal hai|kya hal hai|(thanks|thank you|thankyou|shukriya|dhanyavaad|dhanyavad)( so much| genie| bhai)?|bye|goodbye|alvida|phir milte hain|see you|(hi|hy|hello|hey|namaste|namaskar|hola|yo)( genie| bhai| twiggy| there)?)$/.test(t);
+}
 function specificAsk(text){
+ if(isConversational(text))return null;
  // Named dish ("panner pista sweet", pizza) vs generic category:
  // unavailable dishes get an honest answer + closest, never a repeat
  // of the generic gallery as if it were that dish.
@@ -752,8 +760,11 @@ function specificAsk(text){
  const vocab=new Set(bases.flatMap(b=>b.toLowerCase().split(' ')));
  const unknown=content.filter(t=>!vocab.has(t));
  if(!unknown.length&&!intent&&content.length<2)return null;
- if(unknown.length&&!intent&&content.length===1
-  &&!['pizza','burger','pasta','sandwich','sushi','momos','tacos','ramen','steak','salmon'].includes(content[0]))return null;
+ // Named-dish evidence only: explicit want/eat verb, known absent
+ // food, or pista/sweet naming. Unknown phrase alone = unclear.
+ const absent=['pizza','burger','pasta','sandwich','sushi','momos','momo','tacos','taco','ramen','steak','salmon','pista','cake','pastry','maggi','chowmein','soup','kebab','shawarma'];
+ if(unknown.length&&!intent&&!content.some(t=>absent.includes(t))
+  &&!(/\b(sweet|dessert|m[ei]+th[ai]+s?)\b/.test(cand)&&unknown.length))return null;
  const requested=cand.charAt(0).toUpperCase()+cand.slice(1);
  if(/\b(sweet|dessert|m[ei]+th[ai]+s?)\b/.test(cand)||tokens.includes('pista'))
   return {available:false,requested,closestQuery:'sweet',closestLabel:'closest sweets',
@@ -817,6 +828,35 @@ function mergeAsk(ask){
   state.lastAsk=merged;return merged;}
  if(ask.query||ask.specific)state.lastAsk=ask;
  return ask;
+}
+function classifyIntent(text,ask=parseAsk(text)){
+ // Mirror of backend service.classify_intent: one shared routing
+ // table. Conversational/general/unclear never reach card search
+ // or mergeAsk, so they cannot poison the previous food ask.
+ const t=text.toLowerCase().trim();
+ if(isConversational(text))return 'conversational';
+ if(ask.modifierOnly)return 'modifier';
+ if(/\b(delivery (charge|fee|cost|time)|how long.*deliver|payment|pay kaise|how does (this|it|twiggy|genie) work|kaise kaam karta|order kaise karu|how do i order|minimum order|refund|coupon)\b/.test(t))return 'general';
+ if(/\b(order it|order this|just order|place (the )?order|order karo|order kar do|add to cart|view cart|my cart|order id|order status|track(ing)?|mera order|my (last )?order|last order|upper order|cancel (my )?order|review my order|checkout|preview|review|edit|confirm)\b/.test(t)
+  ||/^(order|add|place|book|reorder)\b/.test(t))return 'order';
+ const vague=/^(bhai )?(something|kuch|anything)(\s+\w+){0,3}$/.test(t.replace(/[?.!]+$/,''))
+  ||/\b(make it (two|2|three|3)|isko (do|2) kar do|something nice|kuch accha( sa)?( khila do)?( bhai)?)\b/.test(t);
+ if(vague&&!ask.query&&!ask.specific)return 'unclear';
+ if(ask.query||ask.specific||ask.protein||ask.jain||ask.kcal
+  ||/\b(tasty|yummy|popular|best|food|khana|lunch|dinner|restaurant|menu|dish|bhookh|hungry|eat|khila|dikhao|compare)\b/.test(t))return 'food';
+ if(/^(what|how|why|when|where|which|who|kya|kaise|kyun|kab|kahan)\b/.test(t)||t.endsWith('?'))return 'general';
+ return 'unclear';
+}
+async function streamAndRender(text,ask){
+ const t=text.toLowerCase();
+ const out=await streamChat(text);
+ if(out?.blocked_matches?.length&&/\b(sweet|dessert|meetha|mithai|methai)\b/.test(t)){
+  state.blockedSweets=out.blocked_matches;state.lastSuggestions=[];}
+ if(out?.reply)addMsg('genie',cleanReply(out.reply));
+ if(out?.address_review)renderAddressReview(out.address_review);
+ if(out?.cart){state.cart=out.cart;refreshHeader();}
+ if(out?.preview){state.preview=out.preview;state.previewFromChat=true;showReview(out.preview);}
+ else if(out?.suggestions?.length)renderSuggestionGallery(out.suggestions,ask);
 }
 function renderSuggestionGallery(dishes,ask={}){
  state.lastSuggestions=dishes;
@@ -901,7 +941,7 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
   const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
   if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push(Math.max(...dishes.map(d=>d.protein_g||0))>=15?'high in protein':'most protein available for your taste');
   if(ask.jain)bits.push('Jain friendly');if(ask.sweet)bits.push('sweet');if(ask.spicy)bits.push('spicy');if(ask.category)bits.push(ask.category);if(ask.city)bits.push('in '+ask.city);
-  addMsg('genie',`Found ${dishes.length} tasty ${dishes.length===1?'option':'options'}${bits.length?' '+bits.join(', '):''} — all safe for you. Tap Order it, or just say “order it”.`);
+  addMsg('genie',foodReply(text,ask,dishes.length,bits));
  }
  renderSuggestionGallery(dishes,ask);
 }
@@ -928,7 +968,29 @@ async function streamChat(message){
  clearStatus();return final;
 }
 
-function isHinglish(t){return /(bhai|mujhe|merko|chahiye|kha|kahan|andar|krunga|karunga|kra|kiya|dijiye|btaon|batao|yeh|hai|hogi|pasand)/.test(t);}
+function isHinglish(t){return /(bhai|mujhe|merko|chahiye|kha|kahan|andar|krunga|karunga|kra|kiya|dijiye|btaon|batao|yeh|hai|hogi|pasand|methai|meetha|mithai|methaa|teekha|masaledar|nashta|halka|sehatmand)/.test(t);}
+function foodReply(text,ask,count,bits){
+ // Human phrasing, deterministic facts: variants rotate per turn,
+ // language mirrors the user, follow-up only occasionally. No LLM
+ // call on this path, so cards stay fast and numbers stay exact.
+ state.replyTurn=(state.replyTurn||0)+1;
+ const v=state.replyTurn%4,n=count,opt=n===1?'option':'options';
+ const ack=bits.length?' '+bits.join(', '):'';
+ if(isHinglish(text.toLowerCase())){
+  const h=[];if(ask.sweet)h.push('methai');if(ask.spicy)h.push('teekha');
+  if(ask.jain)h.push('Jain');if(ask.protein)h.push('high protein');
+  if(ask.category)h.push(ask.category);
+  if(ask.budget)h.push(money(ask.budget)+' ke andar');
+  const ha=h.length?' — '+h.join(', '):'';
+  return [`Samajh gaya${ha}. Yeh ${n} ${opt} aapke liye safe hain, jo pasand aaye tap kijiye.`,
+   `Bilkul! Yeh rahe ${n} ${opt}${ha}. Sab check kiye hue hain — "order it" boliye ya card tap kijiye.`,
+   `Achha choice hai${ha}. In ${n} ${opt} me se jo dil kare, wahi order karte hain.`,
+   `Yeh lijiye, ${n} ${opt}${ha}. Budget aur kam karun, ya inme se koi pasand hai?`][v];}
+ return [`Got it${ack? ' —'+ack:''}. Here are ${n} safe ${opt}; tap one you like.`,
+  `${n} ${opt} for you${ack}. All checked safe — say “order it” for the first, or tap any card.`,
+  `Nice choice. These ${n} ${opt} fit${ack||' your taste'} — pick one and I will build your plate.`,
+  `Here you go — ${n} ${opt}${ack}. Want cheaper or more protein? Just say so.`][v];
+}
 async function refreshLatestOrder(){
  try{const out=await api('/api/orders/latest');if(out.order)state.lastOrder={...out.order,method:state.lastOrder?.method};}catch(e){}
  return state.lastOrder;}
@@ -1060,18 +1122,14 @@ async function handleUserText(text){
     await orderDish(state.lastSuggestions[0]);return;}}
   if(answerContextQuestion(text))return;
   if(await answerOrderQuestion(text))return;
-  const ask=mergeAsk(parseAsk(text));
+  const rawAsk=parseAsk(text),route=classifyIntent(text,rawAsk);
+  if(route==='conversational'||route==='general'||route==='unclear'){
+   await streamAndRender(text,rawAsk);return;}
+  const ask=mergeAsk(rawAsk);
   if(ask.query||ask.budget||ask.kcal||ask.protein||ask.jain){await suggestFor(text,ask);return;}
   if(/\b(sweet|dessert|meetha|mithai|methai|tasty|protein|jain|light|calorie)\b/.test(t)){
    state.lastSuggestions=[];state.lastIntent=t;}
-  const out=await streamChat(text);
-  if(out?.blocked_matches?.length&&/\b(sweet|dessert|meetha|mithai|methai)\b/.test(t)){
-   state.blockedSweets=out.blocked_matches;state.lastSuggestions=[];}
-  if(out?.reply)addMsg('genie',cleanReply(out.reply));
-  if(out?.address_review)renderAddressReview(out.address_review);
-  if(out?.cart){state.cart=out.cart;refreshHeader();}
-  if(out?.preview){state.preview=out.preview;state.previewFromChat=true;showReview(out.preview);}
-  else if(out?.suggestions?.length)renderSuggestionGallery(out.suggestions,ask);
+  await streamAndRender(text,ask);
  }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
  finally{state.busy=false;$('#send').disabled=false;
   const current=state.chats.find(c=>c.id===state.currentChatId);

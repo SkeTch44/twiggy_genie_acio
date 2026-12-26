@@ -118,6 +118,93 @@ def parse_order_restrictions(message, current=None):
     return base
 
 
+# Intent routing (one shared classifier, mirrored in the UI):
+# conversational / general / food / order / modifier / unclear.
+# "hy tell me about your self" is a person talking, not a named dish;
+# named-dish cards need evidence (catalog dish, known absent food, or
+# an explicit want/eat verb); unclear asks clarify, never cards.
+# Routing decides where a message goes; phrasing (conversational_reply,
+# clarify_reply, foodReply in the UI) is a separate layer.
+_CONVERSATIONAL = (
+    ('intro', r'(?:tell me about (?:your ?self|you)|'
+     r'introduce yourself|who are you|what is your name|'
+     r'tum kaun ho|aap kaun ho|tumhara naam kya hai|'
+     r'aapka naam kya hai|apne baa?re? (?:mein|me) batao|'
+     r'apna intro do)'),
+    ('capabilities', r'(?:what can you do|what do you do|'
+     r'tum kya kar sakte ho|aap kya kar sakte ho|'
+     r'help(?: me)?|madad karo|meri madad karo)'),
+    ('how', r'(?:how are you(?: doing)?|kaise ho|kaisi ho|'
+     r'kya haal hai|kya hal hai)'),
+    ('thanks', r'(?:thanks|thank you|thankyou|shukriya|'
+     r'dhanyavaad|dhanyavad)(?: so much| genie| bhai)?'),
+    ('bye', r'(?:bye|goodbye|alvida|phir milte hain|see you)'),
+    ('greeting', r'(?:hi|hy|hello|hey|namaste|namaskar|hola|yo)'
+     r'(?: genie| bhai| twiggy| there)?'),
+)
+_HINGLISH_CHAT = frozenset(
+    'kaun baare bare kaise kaisi haal hal shukriya dhanyavaad '
+    'dhanyavad alvida namaste namaskar madad sakte naam'.split())
+
+
+def _chat_text(message):
+    text = ' '.join(re.sub(r'[^a-z0-9 ]+', ' ',
+                           (message or '').casefold()).split())
+    # Optional greeting/name prefix: "hy tell me...", "genie, who..."
+    return re.sub(r'^(?:hi|hy|hello|hey|namaste|genie|twiggy bhai) '
+                  r'(?=(?:tell|who|what|how|help|tum|aap|apne|kaise|'
+                  r'kaisi|kya|madad|introduce)\b)', '', text)
+
+
+def _conversational_kind(text):
+    return next((k for k, pattern in _CONVERSATIONAL
+                 if re.fullmatch(pattern, text)), None)
+
+
+def conversational_reply(message):
+    """Phrasing layer: short Genie reply for conversational intent."""
+    text = _chat_text(message)
+    kind = _conversational_kind(text)
+    if kind is None:
+        return None
+    hinglish = bool(_HINGLISH_CHAT & set(text.split()))
+    intro = (
+        'Main Genie hoon, Twiggy ka food-ordering assistant. '
+        'Dish, craving, budget ya diet bataiye — main safe options '
+        'dhoondh kar plate banata hoon, address aur payment aapke '
+        'review ke baad hi order place hota hai, phir live tracking '
+        'bhi deta hoon.' if hinglish else
+        "I'm Genie, Twiggy's food-ordering assistant. Tell me a dish, "
+        'craving, budget or diet and I will find safe options, build '
+        'your plate, and place the order only after you review the '
+        'address and payment — then track it live.')
+    replies = {
+        'intro': intro,
+        'capabilities': (
+            'Main khana dhoondh sakta hoon ("methai", "spicy under '
+            '100"), diet/allergy ka dhyaan rakhta hoon, plate aur '
+            'review banata hoon, aur order track karta hoon. '
+            'Bas bataiye kya khana hai.' if hinglish else
+            'I can find food ("sweet", "spicy under 100"), respect '
+            'diet and allergy limits, build your plate and review, '
+            'and track your order. Just tell me what you feel like '
+            'eating.'),
+        'how': ('Main badhiya hoon, dhanyavaad! Aap bataiye, '
+                'kya khana hai?' if hinglish else
+                "I'm doing great, thanks! What would you like to eat?"),
+        'thanks': ('Koi baat nahi! Kuch aur chahiye to bataiye.'
+                   if hinglish else
+                   "You're welcome! Tell me if you need anything else."),
+        'bye': ('Alvida! Bhookh lage to Genie yaad karna.'
+                if hinglish else
+                'Bye! Call Genie when you are hungry again.'),
+        'greeting': ('Namaste! Main Genie hoon. Kya khana hai aaj?'
+                     if hinglish else
+                     "Hi! I'm Genie. What would you like to eat today?"),
+    }
+    return replies[kind]
+
+
 # Specific-dish availability: "does i have panner pista sweet" names a
 # dish that is not in the 46-dish catalog. It must get an honest
 # "not on the menu" + closest alternatives, never a repeat of the
@@ -157,13 +244,18 @@ def _normalize_dish_text(message):
     return ' '.join(words)
 
 
-def dish_availability(message):
-    """Classify a specific named-dish ask against the catalog.
+_KNOWN_ABSENT_FOODS = frozenset(
+    'pizza burger pasta sandwich sushi momos momo tacos taco ramen '
+    'steak salmon pista cake pastry icecream maggi chowmein soup '
+    'saladroll springroll kebab shawarma'.split())
 
-    Returns None for generic/category/order/other questions (existing
-    flows own those), else a dict: available + canonical name, or
-    unavailable + requested name and the closest category to show.
-    """
+
+def dish_availability(message):
+    """Named-dish evidence only: catalog dish, known absent food, or
+    an explicit want/eat/have verb naming something. An unknown phrase
+    alone is unclear (clarify), never a dish with closest cards."""
+    if _conversational_kind(_chat_text(message)):
+        return None
     if re.search(r'\b[1-9]\d{5}\b', message or ''):
         return None  # pincode = address, never a dish
     if re.search(r'\b\d{1,4}\s*/\s*\d{1,4}\b', message or ''):
@@ -211,10 +303,11 @@ def dish_availability(message):
     unknown = [t for t in content if t not in vocab]
     if not unknown and not intent and len(content) < 2:
         return None
-    if (unknown and not intent and len(content) == 1 and content[0]
-            not in ('pizza', 'burger', 'pasta', 'sandwich', 'sushi',
-                    'momos', 'tacos', 'ramen', 'steak', 'salmon')):
-        return None  # bare unknown word is not a dish request
+    if unknown and not intent and not (
+            set(content) & _KNOWN_ABSENT_FOODS
+            or 'pista' in tokens
+            or (_SWEET_RE.search(candidate) and unknown)):
+        return None  # no evidence this names a dish: unclear, clarify
     # Named dish not in the catalog: closest by category/ingredients.
     if _SWEET_RE.search(candidate) or 'pista' in tokens:
         preferred = ['Rasmalai', 'Gulab Jamun', 'Fruit Custard',
@@ -238,6 +331,209 @@ def dish_availability(message):
             'descriptions': {name: _CLOSEST_DESCRIPTIONS[name]
                              for name in preferred
                              if name in _CLOSEST_DESCRIPTIONS}}
+
+
+_CATEGORIES = (
+    ('sweet', r'\b(sweet|dessert|m[ei]+th[ai]+s?)\b'),
+    ('spicy', r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b'),
+    ('south indian', r'\bsouth ?indian\b'),
+    ('north indian', r'\bnorth ?indian\b'),
+    ('chinese', r'\b(chinese|chainese|chines)\b'),
+    ('continental', r'\b(continental|contimental)\b'),
+    ('healthy', r'\b(healthy|helthy|sehatmand)\b'),
+    ('light', r'\b(light|lite|halka|halki)\b'),
+    ('breakfast', r'\b(breakfast|brekfast|nashta|naashta)\b'),
+    ('low calorie', r'\b(low[ -]?calorie|low[ -]?calori|kam calorie)\b'),
+    ('protein', r'\b(protein|protien)\b'),
+    ('jain', r'\bjain\b'),
+)
+_CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Chennai', 'Pune')
+_DESSERT_NAMES = ('gulab jamun', 'rasmalai', 'chocolate brownie',
+                  'fruit custard', 'peanut chikki')
+
+
+def category_of(message=''):
+    """Canonical category query in a message, or None. 'methai'->'sweet'."""
+    text = (message or '').casefold()
+    if any(name in text for name in _DESSERT_NAMES):
+        return None  # a named dessert is a dish, handled by availability
+    found = [name for name, pattern in _CATEGORIES
+             if re.search(pattern, text)]
+    return ' '.join(found) or None
+
+
+def budget_from_message(message=''):
+    text = (message or '').casefold()
+    match = (re.search(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*(\d{2,5})', text)
+             or re.search(r'(\d{2,5})\s*(?:ke andar|ke ander|tak|rupees?)\b', text))
+    return int(match.group(1)) if match else None
+
+
+def modifier_only(message=''):
+    """Follow-up modifier with no new dish/category: 'under 100',
+    'cheaper', 'veg only', 'no dairy', 'in Chennai', 'spicy wala'.
+    Merges into the previous ask; None when the message stands alone."""
+    text = (message or '').casefold().strip(' ?.!\n')
+    budget = budget_from_message(text)
+    cheaper = bool(re.search(
+        r'\b(cheaper|cheap|sasta|sasti|kam price|less price|budget wala)\b',
+        text))
+    city = next((c for c in _CITIES if re.search(
+        rf'\b(?:in|at)\s+{c.casefold()}\b|'
+        rf'\b{c.casefold()}\s+(?:me|mein)\b', text)), None)
+    spicy_wala = bool(re.search(
+        r'\b(spicy|spiecy|teekha|masaledar)\s+(wala|wali)\b', text))
+    restriction = bool(re.search(
+        r'\b(veg|vegetarian|shakahari)\s+only\b|\bonly\s+veg\b|'
+        r'\b(no|without|bina)\s+(?:\w+\s+){0,2}'
+        r'(peanut|dairy|milk|egg|eggs|soy|gluten|shellfish)\b', text))
+    if not (budget or cheaper or city or spicy_wala or restriction):
+        return None
+    rest = text
+    rest = re.sub(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*\d{2,5}', ' ', rest)
+    rest = re.sub(r'\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?|rs\.?)\b',
+                  ' ', rest)
+    if spicy_wala:
+        rest = re.sub(r'\b(spicy|spiecy|teekha|masaledar|wala|wali)\b',
+                      ' ', rest)
+    rest = re.sub(r'\b(cheaper|cheap|sasta|sasti|kam price|less price|'
+                  r'budget wala|veg|vegetarian|shakahari|only|no|without|'
+                  r'bina|peanut|dairy|milk|egg|eggs|soy|gluten|shellfish|'
+                  r'in|at|me|mein|please|options?|dikhao|dikha|batao|'
+                  r'btaon|kuch|aur|and|then|ab|hai|chahiye|'
+                  r'for this order|this order)\b',
+                  ' ', rest)
+    for c in _CITIES:
+        rest = rest.replace(c.casefold(), ' ')
+    if re.sub(r'[^a-z]', '', rest):
+        return None
+    return {'budget': budget, 'cheaper': cheaper, 'city': city,
+            'spicy_wala': spicy_wala, 'restriction': restriction}
+
+
+_ORDER_RE = re.compile(
+    r'\b(order it|order this|order my above|just order|place (the )?order|'
+    r'order karo|order kar do|order krunga|order karunga|add to cart|'
+    r'view cart|my cart|cart dikhao|order id|order status|track(ing)?|'
+    r'mera order|my (last )?order|last order|upper order|upar order|already ordered|order kra|'
+    r'order kiya|cancel (my )?order|review my order|checkout|'
+    r'isko order|ye wala order|first one order|order the first|'
+    r'preview|review|edit|confirm|change it)\b')
+_GENERAL_FAQ = (
+    ('delivery', r'\b(delivery (charge|fee|cost|time)|'
+     r'kitne (time|der) me (aayega|ayega|milega)|how long.*deliver)'),
+    ('payment', r'\b(payment|pay kaise|upi|cash on delivery|cod)\b.*'
+     r'\b(kaise|how|hoga|chalega|available|option)'),
+    ('how_it_works', r'\b(how does (this|it|twiggy|genie) work|'
+     r'kaise kaam karta|order kaise karu|how do i order|'
+     r'minimum order|refund|coupon|discount code)\b'),
+)
+_FOOD_WORDS = frozenset(
+    'tasty yummy popular best food khana lunch dinner nashta '
+    'restaurant restaurants menu dish dishes craving bhookh '
+    'bhook hungry eat khila khilao dikhao options'.split())
+_VAGUE_RE = re.compile(
+    r'^(?:bhai )?(?:something|kuch|anything)(?:\s+\w+){0,3}$|'
+    r'\b(make it (?:two|2|three|3)|isko (?:do|2) kar do|'
+    r'something nice|kuch accha(?: sa)?(?: khila do)?(?: bhai)?)\b')
+
+
+def classify_intent(message, *, has_last_ask=False):
+    """One shared router. Returns {'intent', 'kind', 'evidence'}.
+
+    conversational: greeting/intro/help/thanks/bye (anchored)
+    general: app/FAQ or general question, never cards
+    food: category, catalog dish, known absent food, or explicit
+          want/eat verb naming something (named-dish evidence)
+    order: place/track/cart/review references
+    modifier: follow-up that merges into the previous ask
+    unclear: no evidence — clarify, never cards, never poison context
+    """
+    text = _chat_text(message)
+    kind = _conversational_kind(text)
+    if kind:
+        return {'intent': 'conversational', 'kind': kind,
+                'evidence': 'anchored conversational phrase'}
+    modifier = modifier_only(message)
+    if modifier:
+        return {'intent': 'modifier', 'kind': 'modifier',
+                'evidence': 'modifier-only follow-up',
+                'modifier': modifier}
+    for faq, pattern in _GENERAL_FAQ:
+        if re.search(pattern, text):
+            return {'intent': 'general', 'kind': faq,
+                    'evidence': 'app question'}
+    category = category_of(message)
+    named = dish_availability(message)
+    words = set(text.split())
+    catalog_vocab = {w for d in store.dishes
+                     for w in _base_name(d['name']).casefold().split()}
+    food_evidence = bool(
+        category or named or words & catalog_vocab
+        or words & _KNOWN_ABSENT_FOODS or words & _FOOD_WORDS
+        or re.search(r'\b\d{2,4}\s*(kcal|calorie|calories)\b', text)
+        or (budget_from_message(message)
+            and words & {'tasty', 'yummy', 'popular', 'best', 'food',
+                         'khana', 'something', 'kuch'}))
+    if _ORDER_RE.search(text) or re.match(
+            r'^(order|add|place|book|reorder)\b', text):
+        return {'intent': 'order', 'kind': 'order',
+                'evidence': 'order reference', 'food': food_evidence,
+                'category': category, 'named': named}
+    if (_VAGUE_RE.search(text) and not category and not named
+            and not budget_from_message(message)):
+        return {'intent': 'unclear', 'kind': 'vague',
+                'evidence': 'vague ask, no dish/category/budget'}
+    if food_evidence:
+        return {'intent': 'food', 'kind': 'category' if category
+                else 'named' if named else 'food',
+                'evidence': 'category/dish/food signal',
+                'category': category, 'named': named}
+    if re.match(r'^(what|how|why|when|where|which|who|kya|kaise|'
+                r'kyun|kab|kahan)\b', text) or text.endswith('?'):
+        return {'intent': 'general', 'kind': 'question',
+                'evidence': 'general question, no food signal'}
+    return {'intent': 'unclear', 'kind': 'unknown',
+            'evidence': 'no conversational/food/order signal'}
+
+
+def clarify_reply(message, hinglish=False):
+    """Phrasing layer for unclear intent: ask, never guess cards."""
+    if hinglish or re.search(
+            r'\b(bhai|kuch|khila|accha|isko|kar do)\b',
+            (message or '').casefold()):
+        return ('Samajh nahi aaya — kya khana hai? Dish ya craving '
+                'bataiye, jaise "methai", "spicy under 100" ya '
+                '"paneer butter masala".')
+    return ('I want to get this right — what are you craving? '
+            'Name a dish or a mood, like "sweet", "spicy under 100" '
+            'or "paneer butter masala".')
+
+
+def general_reply(kind, hinglish=False):
+    """Phrasing layer for app FAQs; facts from the shipped product."""
+    replies = {
+        'delivery': (
+            'Delivery time restaurant ki distance par hai — har card '
+            'par km aur ETA dikhta hai, order ke baad live tracking '
+            'milti hai.' if hinglish else
+            'Delivery time depends on distance — every card shows km '
+            'and ETA, and live tracking starts once you order.'),
+        'payment': (
+            'Payment review me hota hai: demo QR ya Cash on Delivery. '
+            'Address confirm kiye bina order place nahi hota.'
+            if hinglish else
+            'You pay at review: demo QR or Cash on Delivery. No order '
+            'is placed until you confirm the delivery address.'),
+        'how_it_works': (
+            'Bas craving bataiye — main safe options dikhaunga, aap '
+            'plate review karke address confirm kijiye, phir order '
+            'place aur track hoga.' if hinglish else
+            'Tell me a craving, I show safe options, you review the '
+            'plate and confirm the address, then the order is placed '
+            'and tracked live.'),
+    }
+    return replies.get(kind)
 
 
 class Store:

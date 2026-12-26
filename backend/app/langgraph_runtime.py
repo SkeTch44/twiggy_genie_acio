@@ -349,85 +349,11 @@ async def place_via_mcp(token, confirmation_id):
         return data
 
 
-_DESSERT_NAMES = ('gulab jamun', 'rasmalai', 'chocolate brownie',
-                  'fruit custard', 'peanut chikki')
-
-
-def _budget_from_message(message=''):
-    text = (message or '').casefold()
-    match = (re.search(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*(\d{2,5})', text)
-             or re.search(r'(\d{2,5})\s*(?:ke andar|ke ander|tak|rupees?)\b', text))
-    return int(match.group(1)) if match else None
-
-
-_CATEGORIES = (
-    ('sweet', r'\b(sweet|dessert|m[ei]+th[ai]+s?)\b'),
-    ('spicy', r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b'),
-    ('south indian', r'\bsouth ?indian\b'),
-    ('north indian', r'\bnorth ?indian\b'),
-    ('chinese', r'\b(chinese|chainese|chines)\b'),
-    ('continental', r'\b(continental|contimental)\b'),
-    ('healthy', r'\b(healthy|helthy|sehatmand)\b'),
-    ('light', r'\b(light|lite|halka|halki)\b'),
-    ('breakfast', r'\b(breakfast|brekfast|nashta|naashta)\b'),
-    ('low calorie', r'\b(low[ -]?calorie|low[ -]?calori|kam calorie)\b'),
-    ('protein', r'\b(protein|protien)\b'),
-    ('jain', r'\bjain\b'),
-)
-_CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Chennai', 'Pune')
-
-
-def _category_of(message=''):
-    """Canonical category query in a message, or None. 'methai' -> 'sweet'."""
-    text = (message or '').casefold()
-    if any(name in text for name in _DESSERT_NAMES):
-        return None  # a named dessert is a dish, handled by availability
-    found = [name for name, pattern in _CATEGORIES
-             if re.search(pattern, text)]
-    return ' '.join(found) or None
-
-
-def _modifier_only(message=''):
-    """Follow-up modifier with no new dish/category: 'under 100',
-    'cheaper', 'veg only', 'no dairy', 'in Chennai', 'spicy wala'.
-    These merge into the previous ask instead of starting a new search.
-    Returns the modifier dict, or None when the message stands alone."""
-    text = (message or '').casefold().strip(' ?.!\n')
-    budget = _budget_from_message(text)
-    cheaper = bool(re.search(
-        r'\b(cheaper|cheap|sasta|sasti|kam price|less price|budget wala)\b',
-        text))
-    city = next((c for c in _CITIES if re.search(
-        rf'\b(?:in|at)\s+{c.casefold()}\b|'
-        rf'\b{c.casefold()}\s+(?:me|mein)\b', text)), None)
-    spicy_wala = bool(re.search(
-        r'\b(spicy|spiecy|teekha|masaledar)\s+(wala|wali)\b', text))
-    restriction = bool(re.search(
-        r'\b(veg|vegetarian|shakahari)\s+only\b|\bonly\s+veg\b|'
-        r'\b(no|without|bina)\s+(?:\w+\s+){0,2}'
-        r'(peanut|dairy|milk|egg|eggs|soy|gluten|shellfish)\b', text))
-    if not (budget or cheaper or city or spicy_wala or restriction):
-        return None
-    rest = text
-    rest = re.sub(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*\d{2,5}', ' ', rest)
-    rest = re.sub(r'\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?|rs\.?)\b',
-                  ' ', rest)
-    if spicy_wala:  # 'spicy under 100' is a new ask, 'spicy wala' is not
-        rest = re.sub(r'\b(spicy|spiecy|teekha|masaledar|wala|wali)\b',
-                      ' ', rest)
-    rest = re.sub(r'\b(cheaper|cheap|sasta|sasti|kam price|less price|'
-                  r'budget wala|veg|vegetarian|shakahari|only|no|without|'
-                  r'bina|peanut|dairy|milk|egg|eggs|soy|gluten|shellfish|'
-                  r'in|at|me|mein|please|options?|dikhao|dikha|batao|'
-                  r'btaon|kuch|aur|and|then|ab|hai|chahiye|'
-                  r'for this order|this order)\b',
-                  ' ', rest)
-    for c in _CITIES:
-        rest = rest.replace(c.casefold(), ' ')
-    if re.sub(r'[^a-z]', '', rest):
-        return None  # something new was asked; it stands alone
-    return {'budget': budget, 'cheaper': cheaper, 'city': city,
-            'spicy_wala': spicy_wala, 'restriction': restriction}
+# Category/modifier/budget logic lives in service (shared intent
+# router); these aliases keep runtime call sites readable.
+_budget_from_message = service.budget_from_message
+_category_of = service.category_of
+_modifier_only = service.modifier_only
 
 
 def _blocked_sweet_reply(matches, profile, hinglish=False):
@@ -637,6 +563,13 @@ class GenieRuntime:
                     'preview': None, 'suggestions': suggestions or [],
                     'blocked_matches': blocked or [], 'usage': None,
                     'model_provider': 'deterministic', **(extra or {})})
+
+            # Greeting/intro/help/thanks/bye: short Genie reply, zero
+            # cards, and last_ask/last_search untouched so a following
+            # "under 100" still merges into the previous food ask.
+            chat_reply = service.conversational_reply(message)
+            if chat_reply:
+                return deterministic(chat_reply)
 
             # Address in chat + human-in-the-loop review. The user types
             # the address naturally; extraction (deterministic, LLM only
@@ -856,6 +789,19 @@ class GenieRuntime:
                         ('Yeh yahan available hai:\n' if hinglish else
                          'It is available here:\n') +
                         '\n'.join(f'- {place}' for place in places))
+            # Shared intent router: unclear clarifies (never cards,
+            # never poisons last_ask), general FAQs answer directly,
+            # other general questions go to the LLM with cards stripped
+            # below. Food/order/modifier continue into existing flows.
+            route = service.classify_intent(
+                message, has_last_ask=bool(session.get('last_ask')))
+            if route['intent'] == 'unclear':
+                return deterministic(
+                    service.clarify_reply(message, hinglish))
+            if route['intent'] == 'general':
+                faq = service.general_reply(route['kind'], hinglish)
+                if faq:
+                    return deterministic(faq)
             # Category search, with follow-up modifiers merged into the
             # previous ask: "methai" then "under 100" is sweets under
             # ₹100, never generic tasty. A new category replaces the old.
@@ -908,11 +854,45 @@ class GenieRuntime:
                 under = (f" under ₹{ask['budget']}"
                          if ask['budget'] else '')
                 if suggestions:
+                    # Human phrasing, deterministic facts: variants
+                    # rotate per session, language mirrors the user
+                    # (a lone "methai"/"teekha" counts as Hinglish),
+                    # occasional follow-up. No LLM call here, so
+                    # latency stays near-zero and facts stay exact;
+                    # the LLM agent still handles open chat.
+                    session['reply_turn'] = \
+                        session.get('reply_turn', 0) + 1
+                    variant = session['reply_turn'] % 4
+                    mirror = hinglish or bool(re.search(
+                        r'\b(methai|meetha|mithai|methaa|teekha|'
+                        r'masaledar|nashta|halka)\b', text))
+                    count = len(suggestions)
+                    if mirror:
+                        replies = [
+                            f'Samajh gaya — {label}{under}. Yeh '
+                            f'{count} options aapke liye safe hain, '
+                            'jo pasand aaye tap kijiye.',
+                            f'Bilkul! Yeh rahe {label} options{under}. '
+                            'Sab check kiye hue hain.',
+                            f'Achha choice hai. Yeh {label} '
+                            f'options{under} cards me dekhiye.',
+                            f'Yeh lijiye, {label} options{under}. '
+                            'Budget aur kam karun, ya inme se koi '
+                            'pasand hai?']
+                    else:
+                        replies = [
+                            f'Got it — {label}{under}. Here are '
+                            f'{count} safe options; tap one you like.',
+                            f'Here are {label} options{under}, all '
+                            'checked safe for you.',
+                            f'Nice choice. These {label} options'
+                            f'{under} fit — pick one and I will '
+                            'build your plate.',
+                            f'Here you go — {label} options{under}. '
+                            'Want cheaper or more protein? Just '
+                            'say so.']
                     return deterministic(
-                        (f"Yeh {label} options{under} aapke liye safe "
-                         'hain — cards me dekhiye.' if hinglish else
-                         f'Here are {label} options{under} that are safe '
-                         'for you — tap a card to order.'),
+                        replies[variant],
                         suggestions=suggestions, blocked=blocked)
                 if sweet and blocked:
                     return deterministic(
@@ -970,6 +950,11 @@ class GenieRuntime:
             out = await asyncio.wait_for(
                 self.run_turn(token, user_id, self.checkpointer, message,
                               emit=emit, memory=memory, **_extra), 60)
+            if route['intent'] == 'general':
+                # General question: words only, never food cards or a
+                # preview the user did not ask for.
+                out['suggestions'] = []
+                out['preview'] = None
             category = _category_of(message) or (
                 'tasty' if re.search(r'\b(tasty|yummy|popular)\b', text)
                 else None)

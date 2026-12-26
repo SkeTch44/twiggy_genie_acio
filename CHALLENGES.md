@@ -610,6 +610,29 @@ south-indian sequences, backend + UI via node).
 
 ---
 
+## 32. Talk was treated as a dish; routing is now one classifier (26 Dec)
+
+"hy tell me about your self" returned named-dish cards: any unknown
+multi-word phrase fell into the named-dish path. Fix (proper, not a
+keyword patch): one shared intent router
+(`service.classify_intent`, mirrored as `classifyIntent` in the UI) —
+conversational / general / food / order / modifier / unclear.
+Named-dish cards need evidence (catalog dish, known absent food, or
+explicit want/eat verb); unclear asks ("zorblax", "something nice",
+"make it two") clarify with zero cards and never poison `last_ask`;
+general questions answer without cards (FAQ deterministic, other
+general via LLM with suggestions/preview stripped). Category and
+modifier logic moved into the router's home in `service.py`; runtime
+keeps aliases. Phrasing is a separate layer: conversational/clarify/
+FAQ replies and rotating human food replies (language-mirroring,
+acknowledging the ask, occasional follow-up) with deterministic
+facts and no LLM call on card paths (measured 6-49 ms locally vs
+seconds for model turns). Guarded by `tests/test_intent_routing.py`
+(class matrix backend+UI, eval-set routing incl. clarify cases) and
+`tests/test_conversational_intent.py`.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs
