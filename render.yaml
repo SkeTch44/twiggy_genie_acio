@@ -15,6 +15,9 @@ services:
       # Leave GROQ_API_KEY unset to disable the fallback entirely.
       - key: GROQ_API_KEY
         sync: false
+      # Optional separate key for Whisper voice; falls back to GROQ_API_KEY.
+      - key: GROQ_WHISPER_API_KEY
+        sync: false
       - key: GENIE_FALLBACK_MODEL
         value: groq/openai/gpt-oss-120b
       - key: MCP_URL

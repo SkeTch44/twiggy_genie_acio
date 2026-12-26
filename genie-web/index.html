@@ -145,6 +145,8 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .cchip:hover,.cchip:active{background:var(--yellow);color:#111111}
 .iconbtn{width:42px;height:42px;border-radius:99px;display:grid;place-items:center;flex:none;background:#F1F1F1;color:#111111}
 .iconbtn:hover{background:var(--yellow)}
+#voiceBtn.recording{background:#E5484D;color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.55}}
 #send{background:#171717;color:var(--yellow)}
 #send:disabled{opacity:.45;cursor:default}
 .spacer{flex:1}
@@ -1733,11 +1735,43 @@ $('#mTaste').onclick=openPrefs;$('#mPlate').onclick=()=>openDrawer('plate');
 $('#newOrderBtn').textContent='+  New chat';$('#newOrderBtn').onclick=newChat;
 $('#scrim').onclick=closeOverlays;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOverlays();});
-$('#voiceBtn').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+/* Voice: record -> Whisper transcript into the chat box for review.
+   Never auto-send, never auto-order. Web Speech is fallback only. */
+let voiceRec=null,voiceChunks=[],voiceStart=0,voiceTimer=null;
+function voiceFallback(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){toast('Voice is not supported in this browser. Type it instead.');return;}
  const rec=new SR();rec.lang='en-IN';rec.interimResults=false;toast('Listening… say your order');
- rec.onresult=e=>{const t=e.results[0][0].transcript;$('#input').value=t;handleUserText(t);};
- rec.onerror=()=>toast('Could not hear that. Try again.');rec.start();};
+ rec.onresult=e=>{const t=e.results[0][0].transcript;$('#input').value=t;$('#input').focus();
+  toast('Check the text, then tap send.');};
+ rec.onerror=()=>toast('Could not hear that. Try again or type it.');rec.start();}
+async function voiceStop(){
+ const btn=$('#voiceBtn');btn.classList.remove('recording');btn.setAttribute('aria-label','Speak your order');
+ clearTimeout(voiceTimer);
+ const blob=new Blob(voiceChunks,{type:voiceRec.mimeType||'audio/webm'});voiceRec=null;
+ if(!blob.size){toast('Could not hear that. Try again.');return;}
+ toast('Turning your voice into text…');
+ try{
+  const out=await api('/api/voice/transcribe',{method:'POST',body:blob,
+   headers:{'Content-Type':blob.type||'audio/webm','X-Duration-Ms':String(Date.now()-voiceStart)}});
+  $('#input').value=out.text;$('#input').focus();
+  $('#input').style.height='auto';$('#input').style.height=Math.min(120,$('#input').scrollHeight)+'px';
+  toast('Check the text, then tap send.');
+ }catch(e){toast(cleanReply(e.message));}}
+$('#voiceBtn').onclick=async()=>{
+ if(voiceRec){voiceRec.stop();return;}
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){voiceFallback();return;}
+ let stream;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}
+ catch(e){toast('Mic permission is off. Allow it, or type instead.');return;}
+ voiceChunks=[];voiceStart=Date.now();
+ voiceRec=new MediaRecorder(stream);
+ voiceRec.ondataavailable=e=>{if(e.data.size)voiceChunks.push(e.data);};
+ voiceRec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());voiceStop();};
+ voiceRec.start();
+ const btn=$('#voiceBtn');btn.classList.add('recording');btn.setAttribute('aria-label','Stop recording');
+ toast('Recording… tap the mic again to stop.');
+ voiceTimer=setTimeout(()=>{if(voiceRec)voiceRec.stop();},60000);};
 /* ---------- login gate ---------- */
 let authMode='login';
 function setAuthMode(mode){authMode=mode;const signup=mode==='signup';

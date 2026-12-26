@@ -7,7 +7,7 @@ import asyncio
 import json
 from contextlib import suppress
 import logging
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
@@ -104,7 +104,10 @@ def health():
             # Lets an operator spot a missing key before users hit chat.
             "agent_configured": bool(
                 os.environ.get('GOOGLE_API_KEY', '').strip()
-                or os.environ.get('GEMINI_API_KEY', '').strip())}
+                or os.environ.get('GEMINI_API_KEY', '').strip()),
+            "voice_configured": bool(
+                os.environ.get('GROQ_WHISPER_API_KEY', '').strip()
+                or os.environ.get('GROQ_API_KEY', '').strip())}
 
 
 @app.post("/api/eval/token")
@@ -126,6 +129,65 @@ def _rate_limit(key, limit=10, window=300):
     if len(hits) >= limit:
         raise HTTPException(429, 'too many attempts, try again later')
     hits.append(now)
+
+
+# ---------- voice: Groq Whisper, transcript only, never auto-order ----------
+VOICE_MAX_BYTES = 5 * 1024 * 1024
+VOICE_MAX_MS = 60_000
+
+async def _groq_transcribe(audio: bytes, content_type: str):
+    key = (os.environ.get('GROQ_WHISPER_API_KEY', '').strip()
+           or os.environ.get('GROQ_API_KEY', '').strip())
+    if not key:
+        raise HTTPException(503, 'Voice is not set up yet. Type it instead.')
+    ext = {'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/mpeg': 'mp3',
+           'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg',
+           'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a'}.get(
+               content_type.split(';')[0].strip(), 'webm')
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            r = await client.post(
+                'https://api.groq.com/openai/v1/audio/transcriptions',
+                headers={'Authorization': f'Bearer {key}'},
+                files={'file': (f'voice.{ext}', audio, content_type)},
+                # No language field: Whisper auto-detects English/Hinglish/Hindi.
+                data={'model': 'whisper-large-v3-turbo',
+                      'response_format': 'json',
+                      'prompt': 'Food order in English, Hindi or Hinglish. '
+                                'Dishes like paneer butter masala, methai, dosa, '
+                                'biryani, chole bhature, spicy, under 100 rupees.'})
+    except Exception:
+        raise HTTPException(502, 'Voice service could not be reached. Try again or type it.')
+    if r.status_code != 200:
+        raise HTTPException(502, 'Could not transcribe that. Try again or type it.')
+    out = r.json()
+    return {'text': (out.get('text') or '').strip(),
+            'language': out.get('language')}
+
+@app.post('/api/voice/transcribe')
+async def voice_transcribe(request: Request,
+                           authorization: str | None = Header(None)):
+    user = _auth(authorization)
+    _rate_limit('voice:' + str(user['id']), limit=10, window=300)
+    ctype = request.headers.get('content-type', '')
+    if not ctype.startswith('audio/'):
+        raise HTTPException(415, 'Send an audio recording.')
+    try:
+        duration_ms = int(request.headers.get('x-duration-ms', '0'))
+    except ValueError:
+        duration_ms = 0
+    if duration_ms > VOICE_MAX_MS:
+        raise HTTPException(413, 'Recording too long. Keep it under 60 seconds.')
+    audio = await request.body()
+    if not audio:
+        raise HTTPException(400, 'Empty recording.')
+    if len(audio) > VOICE_MAX_BYTES:
+        raise HTTPException(413, 'Recording too large. Keep it under 60 seconds.')
+    out = await _groq_transcribe(audio, ctype)
+    if not out['text']:
+        raise HTTPException(422, 'Could not hear any words. Try again closer to the mic.')
+    return out
 
 
 @app.post('/api/auth/signup', status_code=201)

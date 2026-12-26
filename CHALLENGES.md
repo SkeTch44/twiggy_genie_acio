@@ -692,6 +692,17 @@ by value, never truncated. Guarded by
 
 ---
 
+## 36. Voice auto-sent the transcript (26 Dec)
+
+Web Speech put the transcript straight into chat and sent it — a mis-hear
+could order the wrong thing. Mic now records (MediaRecorder, tap to
+start/stop, 60s auto-stop) and posts to an authenticated backend endpoint
+that calls Groq `whisper-large-v3-turbo` server-side
+(`GROQ_WHISPER_API_KEY`, falling back to `GROQ_API_KEY`; no language field,
+so Hinglish auto-detects). Limits: 5 MB, 60s, 10 per 5 minutes per user. The
+transcript lands in the chat box for review/edit and is never auto-sent;
+Web Speech remains only as a no-MediaRecorder fallback, also review-first.
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs
