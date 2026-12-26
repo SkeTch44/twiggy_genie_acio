@@ -656,6 +656,23 @@ Guarded by `tests/test_intent_transcript_city.py` (exact transcript
 both choices, classify matrix, UI mirror) plus the context-merge
 city-modifier case.
 
+## 34. Unclear queries clarified instead of being understood (26 Dec)
+
+The router only served confident asks; a vague/typo craving
+("kuch accha sa khila do") got a clarifying question even though an
+LLM understands it easily. Fix, by Rohan's direction: good query =
+normal deterministic process (LLM never called); unclear query goes
+to **Groq first** (fast structured extraction, `GROQ_API_KEY`,
+disabled gracefully without it), **Gemini fallback** on absence/
+failure/invalid output. The model only extracts
+{kind, dish, category, city, budget, diet, allergens};
+`validate_llm_intent` rejects invented dishes/categories/cities,
+then deterministic search/guardrails own cards, prices and safety.
+Invalid/timeout/no key clarifies with zero cards. Session cache +
+`llm_latency_ms`/`intent_provider` on the reply. Guarded by
+`tests/test_llm_intent_fallback.py` (mock Groq/Gemini, confident
+queries never call the LLM).
+
 ---
 
 ## Known bottlenecks we accepted

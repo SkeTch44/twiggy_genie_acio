@@ -53,6 +53,11 @@ who only need MCP access use the token endpoint below.
   approval endpoint calls `place_order` with the confirmation id.
 - **Groq fallback**: one retry on Gemini 429/503, only before any cart
   change, only when `GROQ_API_KEY` is set. Off otherwise.
+- **Unclear-intent extraction**: confident asks stay deterministic;
+  an unclear craving goes to Groq (primary, fast) then Gemini
+  (fallback) for structured intent only, validated against the
+  catalog before deterministic search serves cards. No key or an
+  invalid extraction clarifies with zero cards.
 - Latency guards: max 2 searches per turn, tool output trimmed to the
   top 5 dishes for the model (external MCP clients keep the full
   contract), 90-second per-user search cache, instant status line over

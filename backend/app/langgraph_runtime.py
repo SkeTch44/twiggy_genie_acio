@@ -482,6 +482,91 @@ class GenieRuntime:
         self.state = state if state is not None else GenieState(service.store.engine)
         self.locks = [asyncio.Lock() for _ in range(64)]
         self.session_state = {}
+        # Injectable for tests: [(provider, factory), ...] in try
+        # order; None = Groq primary, Gemini fallback, built lazily.
+        self.intent_model_factories = None
+
+    def _intent_factories(self):
+        if self.intent_model_factories is not None:
+            return self.intent_model_factories
+        import os
+        factories = []
+        # Groq primary for unclear intent: fast structured extraction.
+        # Disabled gracefully without GROQ_API_KEY.
+        try:
+            groq_model = fallback_model()
+        except ValueError:
+            groq_model = None
+        if groq_model:
+            factories.append(('groq', lambda: build_model(
+                groq_model, provider='groq')))
+        # Gemini fallback when Groq key absent or extraction fails.
+        if (os.environ.get('GOOGLE_API_KEY', '').strip()
+                or os.environ.get('GEMINI_API_KEY', '').strip()):
+            try:
+                _, model_name, _ = connection_settings('intent')
+            except ValueError:
+                model_name = os.environ.get(
+                    'GENIE_MODEL', 'gemini-3.5-flash-lite')
+            factories.append(('gemini', lambda: build_model(model_name)))
+        return factories
+
+    async def _llm_intent(self, message, session):
+        """Unclear query -> structured intent, validated.
+
+        Confident router turns never reach here. Groq extracts first
+        (fast), Gemini is the fallback; the model only understands
+        typos/Hinglish craving, service.validate_llm_intent rejects
+        invented dishes/categories/cities, and deterministic search
+        still owns cards/prices/safety. No key, timeout or invalid
+        output from every provider returns None -> clarify, zero
+        cards. Results cache per session.
+        """
+        cache = session.setdefault('intent_cache', {})
+        key = ' '.join(message.casefold().split())
+        if key in cache:
+            return cache[key]
+        factories = self._intent_factories()
+        if not factories:
+            return None
+        prompt = (
+            'Understand this food-ordering message (English/Hinglish, '
+            'typos possible). Reply with JSON only, keys: kind '
+            '("food", "conversational", "general" or "unclear"), dish '
+            '(dish name as the user means it, e.g. "dosha" means '
+            '"dosa"; empty if none), category (one of: sweet, spicy, '
+            'south indian, north indian, chinese, continental, '
+            'healthy, light, breakfast, low calorie, protein, jain, '
+            'tasty; empty if none), city (one of Delhi, Mumbai, '
+            'Bengaluru, Hyderabad, Chennai, Pune; empty if not '
+            'stated), budget (number in rupees or null), diet (veg, '
+            'jain, eggetarian, nonveg or empty), allergens (list, '
+            'only if the user states an allergy/avoidance). Do not '
+            'invent values; empty/null when not stated.\nMessage: '
+            + json.dumps(message))
+        import os
+        timeout = float(os.environ.get('GENIE_INTENT_TIMEOUT', '8'))
+        started = time.monotonic()
+        for provider, factory in factories:
+            try:
+                reply = await asyncio.wait_for(
+                    factory().ainvoke(prompt), timeout)
+                match = re.search(r'\{.*\}', _message_text(reply), re.S)
+                data = json.loads(match.group(0)) if match else None
+            except Exception:
+                log.warning('%s intent extraction failed/timed out',
+                            provider)
+                continue
+            intent = service.validate_llm_intent(data)
+            if intent:
+                intent['provider'] = provider
+                intent['llm_latency_ms'] = round(
+                    (time.monotonic() - started) * 1000)
+                cache[key] = intent
+                return intent
+            log.warning('%s intent output invalid, trying fallback',
+                        provider)
+        return None
 
     def lock(self, user_id):
         return self.locks[hash(user_id) % len(self.locks)]
@@ -916,9 +1001,32 @@ class GenieRuntime:
             # below. Food/order/modifier continue into existing flows.
             route = service.classify_intent(
                 message, has_last_ask=bool(session.get('last_ask')))
+            llm_ask = None
             if route['intent'] == 'unclear':
-                return deterministic(
-                    service.clarify_reply(message, hinglish))
+                # Good query = normal deterministic process above/below.
+                # Unclear query goes to the LLM to understand, then the
+                # same deterministic search/guardrails serve it. Invalid,
+                # timeout or no key: clarify, zero cards.
+                intent = await self._llm_intent(message, session)
+                if not intent:
+                    return deterministic(
+                        service.clarify_reply(message, hinglish))
+                if intent['diet'] or intent['allergens']:
+                    restrictions = {
+                        'diet': intent['diet'] or profile.get('diet'),
+                        'allergens': sorted(
+                            set(profile.get('allergens') or [])
+                            | set(intent['allergens']))}
+                    await run_in_threadpool(
+                        service.store.set_order_restrictions,
+                        {'id': user_id}, restrictions)
+                    profile = await run_in_threadpool(
+                        service.store.user_for_token, token) or profile
+                llm_ask = {'query': intent['query'],
+                           'budget': intent['budget'],
+                           'city': intent['city'], 'cheaper': False,
+                           'llm_latency_ms': intent['llm_latency_ms'],
+                           'intent_provider': intent['provider']}
             if route['intent'] == 'general':
                 faq = service.general_reply(route['kind'], hinglish)
                 if faq:
@@ -948,12 +1056,18 @@ class GenieRuntime:
                 ask = {'query': query, 'budget': budget,
                        'city': modifier['city'] or last_ask.get('city'),
                        'cheaper': modifier['cheaper']}
+            elif llm_ask:
+                ask = llm_ask
             elif category and not modifier:
                 ask = {'query': category,
                        'budget': _budget_from_message(message),
                        'city': service.city_in_message(message),
                        'cheaper': False}
             if ask:
+                ask_extra = ({'intent_source': 'llm',
+                              'intent_provider': ask['intent_provider'],
+                              'llm_latency_ms': ask['llm_latency_ms']}
+                             if ask.get('intent_provider') else None)
                 conflict = city_conflict(ask['city'])
                 if conflict:
                     return conflict
@@ -1027,10 +1141,11 @@ class GenieRuntime:
                                f'{examples}.')
                         return deterministic(
                             yes, suggestions=suggestions,
-                            blocked=blocked)
+                            blocked=blocked, extra=ask_extra)
                     return deterministic(
                         replies[variant],
-                        suggestions=suggestions, blocked=blocked)
+                        suggestions=suggestions, blocked=blocked,
+                        extra=ask_extra)
                 if sweet and blocked:
                     return deterministic(
                         _blocked_sweet_reply(blocked, profile, hinglish),

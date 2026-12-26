@@ -597,6 +597,62 @@ def clarify_reply(message, hinglish=False):
             'or "paneer butter masala".')
 
 
+_LLM_CATEGORIES = frozenset(
+    'sweet spicy healthy light breakfast chinese continental jain '
+    'protein tasty'.split()) | {'south indian', 'north indian',
+                                'low calorie'}
+_LLM_ALLERGENS = frozenset(_ALLERGEN_WORDS.values())
+
+
+def validate_llm_intent(data):
+    """Validate LLM-extracted intent for an unclear query.
+
+    The LLM only understands ("dosha" -> dosa, "chatpata" -> spicy);
+    it never invents facts. Dish must exist in the catalog (full or
+    partial base name), category/city/diet/allergens must be known
+    values, budget a sane number. Anything else returns None and the
+    caller clarifies with zero cards. Cards, prices and safety still
+    come from deterministic search_restaurants guardrails.
+    """
+    if not isinstance(data, dict) or data.get('kind') != 'food':
+        return None
+    dish = ' '.join(str(data.get('dish') or '').casefold().split())
+    dish = ' '.join(_DISH_MISSPELLINGS.get(w, w) for w in dish.split())
+    if dish:
+        bases = {_base_name(d['name']).casefold() for d in store.dishes}
+        if dish not in bases and not any(
+                set(dish.split()) <= set(base.split())
+                for base in bases):
+            return None  # invented dish: clarify, never cards
+    category = ' '.join(str(data.get('category') or '')
+                        .casefold().split()) or None
+    if category and category not in _LLM_CATEGORIES:
+        return None
+    if not dish and not category:
+        return None
+    city = str(data.get('city') or '').strip().title() or None
+    if city and city not in _CITIES:
+        return None
+    budget = data.get('budget')
+    if budget is not None:
+        if isinstance(budget, bool) or not isinstance(
+                budget, (int, float)) or not 50 <= budget <= 5000:
+            return None
+        budget = int(budget)
+    diet = str(data.get('diet') or '').casefold() or None
+    if diet and diet not in ('veg', 'jain', 'eggetarian', 'nonveg'):
+        return None
+    allergens = data.get('allergens') or []
+    if not isinstance(allergens, list) or not all(
+            isinstance(a, str) and a.casefold() in _LLM_ALLERGENS
+            for a in allergens):
+        return None
+    query = ' '.join(part for part in (dish, category) if part)
+    return {'query': query, 'budget': budget, 'city': city,
+            'diet': diet,
+            'allergens': sorted({a.casefold() for a in allergens})}
+
+
 def general_reply(kind, hinglish=False):
     """Phrasing layer for app FAQs; facts from the shipped product."""
     replies = {
