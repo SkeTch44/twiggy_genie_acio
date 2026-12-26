@@ -83,6 +83,14 @@ shows a review card. **Human-in-the-loop:** payment/placement stays
 locked until the user confirms the exact address ("Address sahi hai"
 tick, or typed in chat); editing in chat resets the confirmation.
 Saved addresses remain selectable; the form is a collapsed fallback.
+**Address lock guardrail:** address + payment are mandatory before
+placement (MCP `place_order` is blocked in code without them), and
+once an order is placed its delivery address cannot be added or
+changed at any stage — placed, preparing, out for delivery or
+delivered. Asking Genie to add/change it afterwards gets a really-sorry
+reply explaining the lock; the new address is saved for the next
+order only. The same note is in the MCP `preview_order`/`place_order`/
+`order_status` tool descriptions and the Connection page docs.
 
 ## Distance and delivery ETA
 

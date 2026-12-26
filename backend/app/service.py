@@ -1832,20 +1832,26 @@ def _order_response(order, status, user=None):
 
 
 def attach_delivery_address(user, order_id, address_id):
-    """Snapshot a saved address onto an order placed via MCP approval.
+    """Guardrail: a placed order's address is locked, at every stage.
 
-    The address is validated before placement in the runtime; this only
-    writes the snapshot, so a failure here never un-places the order.
+    The address is chosen and confirmed before placement and snapshotted
+    onto the order row by place_order itself. After that — placed,
+    preparing, out for delivery, delivered, even cancelled — no caller
+    (Genie chat, MCP agent, UI) may add or change it. A new address can
+    only be saved for the next order. This function therefore never
+    writes; it exists so every would-be caller gets the same refusal.
     """
-    address = store.address_for(user, address_id)
-    if not address:
-        return None
-    with store.engine.begin() as conn:
-        conn.execute(db.orders.update().where(
+    with store.engine.connect() as conn:
+        order = conn.execute(select(db.orders.c.id).where(
             db.orders.c.id == order_id,
-            db.orders.c.user_id == user['id']).values(
-                delivery_address=address))
-    return address
+            db.orders.c.user_id == user['id'])).one_or_none()
+    if not order:
+        return {'error': 'order_not_found'}
+    return {'error': 'address_locked',
+            'message': "I'm really sorry this happened to you. Once an "
+                       'order is placed, its delivery address cannot be '
+                       'added or changed at any stage. The address can '
+                       'be saved for your next order instead.'}
 
 
 def order_status(user, order_id):

@@ -108,7 +108,7 @@ def preview_order(address_id: Id | None = None,
                   landmark: Text | None = None,
                   recipient_type: Literal['self', 'other'] | None = None,
                   payment_method: Literal['cod', 'demo_qr'] | None = None) -> ToolResult:
-    """Validate and preview the cart, issuing an expiring confirmation ID bound to the delivery address. Does not place an order. Ask the user for their delivery address (name, phone, address line, city) and pass it here, or pass address_id from saved_addresses in a previous preview. The response includes delivery_address, saved_addresses and address_required; show the exact address to the user and only place after they approve it. Also ASK the user how they will pay (cod = Cash on Delivery, demo_qr = demo QR) and pass payment_method; address_required/payment_required in the response mean you must ask before placing — place_order is blocked in code until both are given."""
+    """Validate and preview the cart, issuing an expiring confirmation ID bound to the delivery address. Does not place an order. Ask the user for their delivery address (name, phone, address line, city) and pass it here, or pass address_id from saved_addresses in a previous preview. The response includes delivery_address, saved_addresses and address_required; show the exact address to the user and only place after they approve it. Also ASK the user how they will pay (cod = Cash on Delivery, demo_qr = demo QR) and pass payment_method; address_required/payment_required in the response mean you must ask before placing — place_order is blocked in code until both are given. Ask BEFORE placing: once an order is placed its delivery address is locked and cannot be added or changed at any stage."""
     return _result('preview_order', service.preview_order(
         _user(), address_id,
         _address_arg(recipient_name, phone, address_line, city, landmark,
@@ -124,7 +124,7 @@ def place_order(confirmation_id: Id, address_id: Id | None = None,
                 landmark: Text | None = None,
                 recipient_type: Literal['self', 'other'] | None = None,
                 payment_method: Literal['cod', 'demo_qr'] | None = None) -> ToolResult:
-    """Place an order after explicit user approval of the preview (items, total and exact delivery address) with a fresh, single-use confirmation ID. The address must match the preview; if the user gives or changes an address, preview again first. Address AND payment method are mandatory: if you have not asked the user for both, ask now and preview again — the server blocks placement without them."""
+    """Place an order after explicit user approval of the preview (items, total and exact delivery address) with a fresh, single-use confirmation ID. The address must match the preview; if the user gives or changes an address, preview again first. Address AND payment method are mandatory: if you have not asked the user for both, ask now and preview again — the server blocks placement without them. Once placed, the delivery address is locked forever — it cannot be added or changed at any stage (placed, preparing, out for delivery, delivered); a new address can only be saved for the next order. If the user asks to add/change it after placing, say you are really sorry this happened to them, explain the lock, and offer to save the address for their next order."""
     return _result('place_order', service.place_order(
         _user(), confirmation_id, address_id=address_id,
         delivery_address=_address_arg(recipient_name, phone, address_line,
@@ -134,7 +134,7 @@ def place_order(confirmation_id: Id, address_id: Id | None = None,
 
 @mcp.tool(output_schema=output_schema('order_status'))
 def order_status(order_id: Id) -> ToolResult:
-    """Read the authenticated user's order status."""
+    """Read the authenticated user's order status, including its locked delivery address and payment method. The address shown is final: once an order is placed it cannot be added or changed at any stage. If the user asks to add/change it, apologise (really sorry this happened to them), explain the lock, and offer to save the new address for their next order via preview_order on that order."""
     return _result('order_status', service.order_status(_user(), order_id))
 
 

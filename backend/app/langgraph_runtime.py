@@ -472,6 +472,24 @@ def _address_review_reply(address, hinglish=False, confirmed=False):
     return head + '\n' + '\n'.join(lines) + '\n' + tail
 
 
+def _address_locked_reply(order_id, hinglish=False):
+    """Placed order + new address: really sorry, locked, next order."""
+    if hinglish:
+        return ('Address confirm karke next order ke liye save kar '
+                'diya hai. Mujhe sach mein bahut afsos hai ki aapke '
+                'saath aisa hua — really sorry. Lekin ek baar order '
+                'place ho jaye, to uska delivery address kisi bhi '
+                f'stage par add ya change nahi ho sakta, isliye order '
+                f'{order_id} ka address waisa hi rahega. Ye saved '
+                'address sirf next order par lagega.')
+    return ('Address confirmed and saved for your next order. '
+            "I'm really sorry this happened to you. But once an "
+            'order is placed, its delivery address cannot be added '
+            'or changed at any stage, so order '
+            f'{order_id} keeps its original address. This saved '
+            'address will be used for your next order only.')
+
+
 def _valid_profile_location(profile):
     lat, lng = profile.get('lat'), profile.get('lng')
     return (isinstance(lat, (int, float)) and isinstance(lng, (int, float))
@@ -742,6 +760,18 @@ class GenieRuntime:
                         {'id': user_id}, pending_id)
                     if 'error' not in confirmed:
                         session['pending_address_draft'] = None
+                        locked_id = session.pop(
+                            'awaiting_address_order', None)
+                        if locked_id:
+                            return deterministic(
+                                _address_locked_reply(locked_id,
+                                                      hinglish),
+                                extra={'address_review': {
+                                    'address': confirmed,
+                                    'confirmed': True, 'missing': [],
+                                    'address_locked': True,
+                                    'locked_order_id': locked_id,
+                                    'saved_for_next_order': True}})
                         return deterministic(
                             _address_review_reply(
                                 confirmed, hinglish, confirmed=True),
@@ -873,37 +903,36 @@ class GenieRuntime:
             if re.search(r'\b(add|give|share)\b[^.?!]{0,24}\baddress\b'
                          r'|address add (karo|kar do|kr do|karna hai)'
                          r'|\b(update|change) (the |my )?address now\b', text):
-                # "Can u add address now": empathetic, context-aware —
-                # attach to the current order if still placed/preparing,
-                # else save for the next order. Never craving clarify.
+                # "Can u add address now": guardrail — once an order
+                # is placed its address is locked at EVERY stage
+                # (placed/preparing/out/delivered). Really sorry,
+                # empathetic, save for the next order only. Never
+                # attach, never craving clarify.
                 order = latest.get('order')
                 session['awaiting_address_order'] = (
                     order['order_id'] if order else None)
-                can_attach = bool(order) and order['status'] in (
-                    'placed', 'preparing')
-                session['awaiting_address_attach'] = can_attach
-                if can_attach:
-                    reply = ('Bilkul, sorry address pehle nahi poochha '
-                             'gaya. Apna pura address bata dijiye — naam, '
-                             'phone, ghar/locality, city — main is order '
-                             f"({order['order_id']}) par laga dunga, phir "
-                             'aapko confirm karna hoga.' if mirror else
-                             'Of course — sorry the address was not asked '
-                             'before. Share your full address (name, '
-                             'phone, house/locality, city) and I will '
-                             f"attach it to this order ({order['order_id']}) "
-                             'for you to confirm.')
-                elif order:
-                    reply = ('Sorry address pehle nahi poochha gaya. '
-                             'Ye order nikal chuka hai, is par address '
-                             'nahi badal sakta — lekin pura address bata '
-                             'dijiye, main next order ke liye save kar '
-                             'dunga.' if mirror else
-                             'Sorry the address was not asked before. '
-                             'This order is already on its way, so its '
-                             'address cannot change — but share your full '
-                             'address and I will save it for your next '
-                             'order.')
+                session.pop('awaiting_address_attach', None)
+                if order:
+                    status = order['status'].replace('_', ' ')
+                    reply = (
+                        'Mujhe sach mein bahut afsos hai ki aapke saath '
+                        'aisa hua — really sorry. Lekin ek baar order '
+                        'place ho jaye, to uska delivery address kisi '
+                        'bhi stage par add ya change nahi ho sakta, '
+                        f"chahe order abhi {status} hi kyun na ho "
+                        f"(Order ID: {order['order_id']}). Aap apna "
+                        'pura address bata dijiye — naam, phone, '
+                        'ghar/locality, city — main use sirf next order '
+                        'ke liye save kar dunga, taaki agli baar ye '
+                        'pareshani na ho.' if mirror else
+                        "I'm really sorry this happened to you. But "
+                        'once an order is placed, its delivery address '
+                        'cannot be added or changed at any stage — '
+                        f"even while it is still {status} "
+                        f"(Order ID: {order['order_id']}). Please share "
+                        'your full address (name, phone, house/locality, '
+                        'city) and I will save it for your next order '
+                        'only, so this does not happen again.')
                 else:
                     reply = ('Bilkul, apna pura address bata dijiye — '
                              'naam, phone, ghar/locality, city — main '
@@ -914,7 +943,9 @@ class GenieRuntime:
                 return deterministic(reply, extra={
                     'address_request': {
                         'order_id': order['order_id'] if order else None,
-                        'can_attach': can_attach}})
+                        'can_attach': False,
+                        'address_locked': bool(order),
+                        'save_for_next_order': bool(order)}})
             context_kind = service.order_context_request(message)
             if context_kind:
                 # "Preview the order in Genie again" / "have you
@@ -1218,24 +1249,21 @@ class GenieRuntime:
                         {'id': user_id}, pending_id)
                     if 'error' not in confirmed:
                         session['pending_address_draft'] = None
-                        attach_id = session.pop(
+                        locked_id = session.pop(
                             'awaiting_address_order', None)
-                        if attach_id and session.pop(
-                                'awaiting_address_attach', False):
-                            await run_in_threadpool(
-                                service.attach_delivery_address,
-                                {'id': user_id}, attach_id, pending_id)
+                        session.pop('awaiting_address_attach', None)
+                        if locked_id:
+                            # Guardrail: placed order address locked;
+                            # confirmed address saves for next only.
                             return deterministic(
-                                ('Address confirm ho gaya aur order '
-                                 f'{attach_id} par lag gaya. Delivery '
-                                 'wahi hogi.' if hinglish else
-                                 'Address confirmed and attached to '
-                                 f'order {attach_id}. That is where it '
-                                 'will be delivered.'),
+                                _address_locked_reply(locked_id,
+                                                      hinglish),
                                 extra={'address_review': {
                                     'address': confirmed,
                                     'confirmed': True, 'missing': [],
-                                    'attached_order_id': attach_id}})
+                                    'address_locked': True,
+                                    'locked_order_id': locked_id,
+                                    'saved_for_next_order': True}})
                         return deterministic(
                             _address_review_reply(confirmed, hinglish,
                                                   confirmed=True),
@@ -1799,10 +1827,11 @@ class GenieRuntime:
                 return {'error': 'approval_required', 'message': 'Preview the order in Genie again.'}
             order = validate_output('place_order', await asyncio.wait_for(self.place(token, confirmation_id, address_id, payment_method), 30))
             if 'order_id' in order and address_id:
-                attached = await run_in_threadpool(
-                    service.attach_delivery_address, user,
-                    order['order_id'], address_id)
-                order = {**order, 'delivery_address': attached or address}
+                # place_order snapshots the confirmed address onto the
+                # order row at placement; after that it is locked
+                # (guardrail) and is never attached/changed later.
+                order = {**order, 'delivery_address':
+                         order.get('delivery_address') or address}
                 try:
                     status = await run_in_threadpool(
                         service.order_status, user, order['order_id'])

@@ -73,6 +73,8 @@ def test_payment_changed_since_preview_rejected():
 
 
 def test_add_address_now_chat_never_craving_template():
+    # Guardrail: once placed, address locked at ANY stage — really
+    # sorry reply, save for next order only, never attach.
     user = _user_with_cart()
     preview = service.preview_order(user, delivery_address=ADDR,
                                     payment_method='cod')
@@ -82,6 +84,63 @@ def test_add_address_now_chat_never_craving_template():
     out = asyncio.run(runtime.chat(
         'tok', user['id'], 'Can u add address now ??'))
     assert 'craving' not in out['reply'].casefold()
-    assert 'sorry' in out['reply'].casefold()
+    assert "I'm really sorry this happened to you" in out['reply']
+    assert 'once an order is placed' in out['reply'].casefold()
+    assert 'cannot be added or changed at any stage' in \
+        out['reply'].casefold()
+    assert 'next order only' in out['reply'].casefold()
     assert order['order_id'] in out['reply']
-    assert out['address_request']['can_attach'] is True
+    assert out['address_request']['can_attach'] is False
+    assert out['address_request']['address_locked'] is True
+    assert out['address_request']['save_for_next_order'] is True
+
+
+def test_placed_order_address_locked_in_code_any_stage():
+    user = _user_with_cart()
+    preview = service.preview_order(user, delivery_address=ADDR,
+                                    payment_method='cod')
+    order = service.place_order(user, preview['confirmation_id'],
+                                require_checkout=True)
+    other = service.store.create_address(user, {
+        'recipient_name': 'Rohan Kumar', 'phone': '9876543210',
+        'address_line': '9/2 Kalkaji', 'city': 'Delhi'})
+    # Even immediately after placing (status placed), no attach/change.
+    out = service.attach_delivery_address(
+        user, order['order_id'], other['id'])
+    assert out['error'] == 'address_locked'
+    assert "really sorry this happened to you" in out['message']
+    status = service.order_status(user, order['order_id'])
+    assert 'Sarita Vihar' in status['delivery_address']['address_line']
+    assert 'Kalkaji' not in status['delivery_address']['address_line']
+
+
+def test_add_address_now_full_chat_saves_next_order_only():
+    user = _user_with_cart()
+    preview = service.preview_order(user, delivery_address=ADDR,
+                                    payment_method='cod')
+    order = service.place_order(user, preview['confirmation_id'],
+                                require_checkout=True)
+
+    async def scenario():
+        runtime = GenieRuntime()
+        await runtime.chat('tok', user['id'], 'Can u add address now ??')
+        review = await runtime.chat(
+            'tok', user['id'],
+            'deliver to Rohan, 9/2 Kalkaji Delhi 110019, '
+            'phone 9876543210')
+        assert review['address_review']['confirmed'] is False
+        done = await runtime.chat('tok', user['id'], 'address sahi hai')
+        assert "I'm really sorry this happened to you" in done['reply']
+        assert 'next order only' in done['reply'].casefold()
+        assert done['address_review']['address_locked'] is True
+        assert done['address_review']['saved_for_next_order'] is True
+        assert done['address_review']['locked_order_id'] == \
+            order['order_id']
+
+    asyncio.run(scenario())
+    # Placed order untouched; new address saved + confirmed for next.
+    status = service.order_status(user, order['order_id'])
+    assert 'Sarita Vihar' in status['delivery_address']['address_line']
+    saved = [a for a in service.store.list_addresses(user)
+             if 'Kalkaji' in (a.get('address_line') or '')]
+    assert saved and saved[0]['confirmed_at']
