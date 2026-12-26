@@ -20,6 +20,16 @@ DESSERT_BASES = frozenset({
     'Gulab Jamun', 'Rasmalai', 'Chocolate Brownie', 'Fruit Custard',
     'Peanut Chikki'})
 _SWEET_RE = re.compile(r'\b(sweet|dessert|meetha|mithaas|mithai|methai|meethai)\b')
+# Spicy intent is likewise a hard category: desserts must never appear
+# for "spiecy under 100" (the Fruit Custard/Rasmalai bug).
+SPICY_BASES = frozenset({
+    'Schezwan Fried Rice', 'Chilli Paneer', 'Chettinad Chicken',
+    'Kadai Paneer', 'Mysore Masala Dosa', 'Kung Pao Chicken',
+    'Crab Masala', 'Rogan Josh', 'Prawn Curry', 'Fish Fry',
+    'Veg Manchurian', 'Pani Puri', 'Bhel Puri', 'Vada Pav', 'Pav Bhaji',
+    'Dabeli', 'Chicken Kathi Roll', 'Sprouts Chaat', 'Chole Bhature',
+    'Masala Dosa'})
+_SPICY_RE = re.compile(r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b')
 
 
 def _is_sweet_query(query):
@@ -96,7 +106,7 @@ _GENERIC_FOOD_WORDS = frozenset(
     'sweet dessert meetha mithaas mithai methai meethai tasty yummy popular best '
     'ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado '
     'dikhao dikha dijiye chahiye khila khilao '
-    'protein jain light healthy chinese spicy breakfast food khana '
+    'protein jain light healthy chinese spicy spiecy spicey teekha teekhi tikha masaledar chatpata breakfast food khana '
     'something kuch accha nice veg vegetarian nonveg egg eggetarian '
     'calorie calories kcal low high more less under below within '
     'budget rupees rs near nearby'.split())
@@ -555,6 +565,7 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
     blocked = {}
     etas = {}
     sweet = _is_sweet_query(q)
+    spicy = bool(_SPICY_RE.search(q))
     nearest_dessert = None  # cheapest eligible sweet above the price cap
     price_cap = min(1_000_000 if user.get('_budget_override') else user.get('budget', 1_000_000), max_price if max_price is not None else 1_000_000)
     with store.engine.connect() as conn:
@@ -584,6 +595,8 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
                 continue
             if sweet and _base_name(d['name']) not in DESSERT_BASES:
                 continue  # sweet means dessert only, never chaat
+            if spicy and _base_name(d['name']) not in SPICY_BASES:
+                continue  # spicy means spicy/chaat only, never dessert
             if d['price'] > price_cap:
                 if sweet and (nearest_dessert is None
                               or d['price'] < nearest_dessert['price']):

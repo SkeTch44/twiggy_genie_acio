@@ -573,6 +573,16 @@ successful placement. No-limit budget wording everywhere in the UI.
 
 ---
 
+## 29. Spicy was a ranking hint, desserts leaked in (26 Dec)
+
+"SPIECY UNDER 100" returned Fruit Custard, Rasmalai and Gulab Jamun:
+spicy only boosted a few synonym dishes, then generic tasty fill
+added desserts. Fix mirrors sweet: spicy/spiecy/teekha/masaledar is
+a hard category in service search (spicy/chaat bases only, desserts
+excluded always), retrieval synonyms, runtime and UI parser.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

@@ -820,6 +820,30 @@ class GenieRuntime:
                 return deterministic(
                     'Yahan koi meetha available nahi hai.' if hinglish
                     else 'No sweet is available near you right now.')
+            if re.search(r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|'
+                         r'masaledar|chatpata)\b', text):
+                result = await run_in_threadpool(
+                    service.search_restaurants, profile, 'spicy', None,
+                    False, _budget_from_message(message), None,
+                    profile.get('city'), 30, None,
+                    location[0] if location else None,
+                    location[1] if location else None)
+                suggestions = _suggestions_from_search(result)
+                session['last_category'] = 'spicy'
+                session['blocked_sweets'] = []
+                session['last_search'] = (
+                    {'query': message, 'suggestions': suggestions}
+                    if suggestions else None)
+                if suggestions:
+                    return deterministic(
+                        ('Yeh teekha options aapke liye safe hain — '
+                         'cards me dekhiye.' if hinglish else
+                         'Here are spicy options that are safe for you — '
+                         'tap a card to order.'),
+                        suggestions=suggestions)
+                return deterministic(
+                    'Is budget me koi teekha option nahi hai.' if hinglish
+                    else 'No spicy option fits that budget near you.')
             # Structured context every turn, on top of LangGraph history:
             # references like "isko", "ye restaurant", "upper order" and
             # "order id" resolve from this state, not model guessing.
