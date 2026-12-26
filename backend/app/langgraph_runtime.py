@@ -657,11 +657,24 @@ class GenieRuntime:
 
             def deterministic(reply, suggestions=None, blocked=None,
                               extra=None):
+                # Chat awareness: the agent knows the current step, so
+                # "shi hai next step" continues instead of clarifying.
+                extra = dict(extra or {})
+                review = extra.get('address_review') or {}
+                if review.get('confirmed'):
+                    session['step'] = 'payment_pending'
+                elif review:
+                    session['step'] = 'address_review'
+                elif suggestions:
+                    session['step'] = 'cards_shown'
+                elif cart and cart.get('items'):
+                    session['step'] = session.get('step') or 'plate'
+                extra.setdefault('step', session.get('step'))
                 return finish({
                     'reply': reply, 'trace': [], 'cart': cart,
                     'preview': None, 'suggestions': suggestions or [],
                     'blocked_matches': blocked or [], 'usage': None,
-                    'model_provider': 'deterministic', **(extra or {})})
+                    'model_provider': 'deterministic', **extra})
 
             # Greeting/intro/help/thanks/bye: short Genie reply, zero
             # cards, and last_ask/last_search untouched so a following
@@ -676,6 +689,72 @@ class GenieRuntime:
             # or a dish, and neither may ask for a phone number.
             mirror = hinglish or bool(re.search(
                 r'\b(kahan|kab|aayega|ayega|mn|man|hai|kar do)\b', text))
+            if re.fullmatch(
+                    r'(?:shi|sahi|theek|thik|ok|okay|haan|yes)? ?'
+                    r'(?:hai|he)? ?(?:next step|aage kya|aage badho|'
+                    r'continue|proceed|next)[.! ]*', text) and (
+                    session.get('step') or session.get(
+                        'pending_address_id')):
+                # Continue from the known step: confirm a pending
+                # address, else review/payment, plate, or cards.
+                pending_id = session.get('pending_address_id')
+                if pending_id and session.get('step') != \
+                        'payment_pending':
+                    confirmed = await run_in_threadpool(
+                        service.store.confirm_address,
+                        {'id': user_id}, pending_id)
+                    if 'error' not in confirmed:
+                        session['pending_address_draft'] = None
+                        return deterministic(
+                            _address_review_reply(
+                                confirmed, hinglish, confirmed=True),
+                            extra={'address_review': {
+                                'address': confirmed, 'confirmed': True,
+                                'missing': []}})
+                step = session.get('step')
+                items = (cart or {}).get('items') or []
+                summary = ', '.join(
+                    f"{i['qty']} × {i['name']}" for i in items)
+                total = (cart or {}).get('total')
+                if step == 'payment_pending':
+                    return deterministic(
+                        (f'Address confirm hai. Ab review me items '
+                         f'check karke payment choose kijiye'
+                         + (f' — {summary}, total ₹{total}.'
+                            if summary else '.')
+                         + ' QR ya Cash on Delivery, dono review card '
+                         'me hain.' if mirror else
+                         'Address is confirmed. Check the items in '
+                         'your review and choose payment'
+                         + (f' — {summary}, total ₹{total}.'
+                            if summary else '.')
+                         + ' QR or Cash on Delivery are on the '
+                         'review card.'))
+                if step == 'address_review':
+                    return deterministic(
+                        'Pehle address review karke "Address sahi '
+                        'hai" confirm kijiye, phir payment khulega.'
+                        if mirror else
+                        'First review the address and confirm '
+                        '"Address sahi hai", then payment unlocks.')
+                if step in ('plate', 'review') or items:
+                    return deterministic(
+                        (f'Aapki plate ready hai'
+                         + (f' — {summary}, total ₹{total}.'
+                            if summary else '.')
+                         + ' Review kholiye, address confirm karke '
+                         'payment choose kijiye.' if mirror else
+                         'Your plate is ready'
+                         + (f' — {summary}, total ₹{total}.'
+                            if summary else '.')
+                         + ' Open the review, confirm the address, '
+                         'then choose payment.'))
+                return deterministic(
+                    'Cards upar dikhaye hain — jo pasand aaye tap '
+                    'kijiye ya "order it" boliye, phir review aur '
+                    'address aayega.' if mirror else
+                    'The cards are above — tap one you like or say '
+                    '"order it", then review and address come next.')
             new_city = service.city_command(message)
             if new_city:
                 await run_in_threadpool(
@@ -799,6 +878,16 @@ class GenieRuntime:
                     session['pending_address_draft'] = parsed_address
                     ask = _MISSING_ASK[parsed_address['missing'][0]][
                         1 if hinglish else 0]
+                    if parsed_address.get('invalid_phone'):
+                        bad = parsed_address['invalid_phone']
+                        ask = (f'Phone number {bad} galat lag raha hai '
+                               f'({len(bad)} digit hai, 10 digit hona '
+                               'chahiye). Sahi 10-digit number '
+                               'bata dijiye.' if hinglish else
+                               f'The phone number {bad} looks invalid '
+                               f'({len(bad)} digits, should be 10). '
+                               'Please share the correct 10-digit '
+                               'number.')
                     known = ', '.join(
                         str(parsed_address[k]) for k in
                         ('recipient_name', 'address_line', 'city')
@@ -843,6 +932,54 @@ class GenieRuntime:
                          r'mera location|where am i)\b', text):
                 return deterministic(
                     _location_reply(profile, location, hinglish))
+            if service.location_followup(message):
+                # "ye kha h" = where are the cards just shown. Answer
+                # from last_search context; cross-city cards get the
+                # city name, never a four-digit km/min estimate.
+                seen, places = set(), []
+                for dish in (session.get('last_search') or {}).get(
+                        'suggestions') or []:
+                    name = dish.get('restaurant_name')
+                    if not name or name in seen:
+                        continue
+                    seen.add(name)
+                    city = dish.get('city') or profile.get('city')
+                    dist = dish.get('distance_km')
+                    sane = (dist is not None and dist <= 60
+                            and city == profile.get('city'))
+                    places.append(
+                        f"{name} — {city}"
+                        + (f", lagbhag {dist:g} km door"
+                           if sane and mirror else
+                           f", about {dist:g} km away" if sane
+                           else ''))
+                if not places:
+                    return deterministic(
+                        'Abhi koi restaurant card nahi dikhaya hai. '
+                        'Pehle dish ya craving bataiye, phir main '
+                        'restaurant aur city bata dunga.'
+                        if mirror else
+                        'I have not shown any restaurant card yet. '
+                        'Tell me a dish or craving first, then I can '
+                        'say which restaurant and city it is in.')
+                cities = {p.rsplit(' — ', 1)[-1].split(',')[0]
+                           for p in places}
+                other = cities - {profile.get('city')}
+                tail = ''
+                if other:
+                    tail = (f"\nYe {', '.join(sorted(other))} me hai, "
+                            f"aapki city {profile.get('city')} se alag, "
+                            'isliye delivery distance nahi dikha raha. '
+                            'City switch karna hai to boliye.'
+                            if mirror else
+                            f"\nThese are in {', '.join(sorted(other))}, "
+                            f"not your city {profile.get('city')}, so I "
+                            'am not showing a delivery distance. Say the '
+                            'word if you want to switch city.')
+                return deterministic(
+                    ('Ye restaurants yahan hain:\n' if mirror else
+                     'These restaurants are here:\n')
+                    + '\n'.join(f'- {p}' for p in places) + tail)
             if text in ('why', 'kyun', 'kyu', 'kyon') and \
                     session.get('blocked_sweets'):
                 return deterministic(_blocked_sweet_reply(

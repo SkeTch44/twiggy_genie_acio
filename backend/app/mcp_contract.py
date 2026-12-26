@@ -117,6 +117,7 @@ class Preview(Cart):
     within_budget: bool
     budget_message: str
     restaurant_name: NotRequired[str]
+    restaurant_city: NotRequired[str]
     restaurant_lat: NotRequired[float]
     restaurant_lng: NotRequired[float]
     distance_km: NotRequired[float]

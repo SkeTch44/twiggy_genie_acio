@@ -414,7 +414,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'nonveg',allergens:[],city:'Delhi',budget:1000000},chats:[],currentChatId:null,orderRestrictions:{},
- cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,lastAsk:null,blockedSweets:[],lastOrder:null,busy:false,pendingCityAsk:null,chatCity:null,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,
+ cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,lastAsk:null,blockedSweets:[],lastOrder:null,busy:false,pendingCityAsk:null,chatCity:null,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,step:null,
  group:null,pendingGroup:new URLSearchParams(location.search).get('group')||null,groupHost:false,plateItems:[],started:false,
  location:JSON.parse(localStorage.getItem('twiggy_location')||'null')};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
@@ -497,7 +497,9 @@ function haversineKm(lat1,lng1,lat2,lng2){
 function etaFrom(distanceKm,prepMinutes){
  return (prepMinutes||0)+Math.ceil(distanceKm/22*60)+5;}
 function distanceText(d){
- if(d.distance_km==null)return d.eta_min?'~'+d.eta_min+' min':'';
+ // Cross-city card: city label only, never "1239 km · 3415 min".
+ if(d.city&&state.profile.city&&d.city!==state.profile.city)return d.city;
+ if(d.distance_km==null||d.distance_km>60)return d.city||'';
  return Number(d.distance_km).toFixed(1)+' km away'+(d.eta_min?' · ~'+d.eta_min+' min':'');}
 /* ---------- banners ---------- */
 function artFor(dish){const c=CUISINE_ART[dish.cuisine]||CUISINE_ART.default;
@@ -719,8 +721,12 @@ function isConversational(text){
  // Mirror of backend conversational_reply: greeting/intro/help/
  // thanks/bye are talk, not dishes. Anchored, so food asks pass.
  let t=text.toLowerCase().replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim()
-  .replace(/^(hi|hy|hello|hey|namaste|genie|twiggy bhai) (?=(tell|who|what|how|help|tum|aap|apne|kaise|kaisi|kya|madad|introduce)\b)/,'');
- return /^(tell me about (your ?self|you)|introduce yourself|who are you|what is your name|tum kaun ho|aap kaun ho|tumhara naam kya hai|aapka naam kya hai|apne baa?re? (mein|me) batao|apna intro do|what can you do|what do you do|tum kya kar sakte ho|aap kya kar sakte ho|help( me)?|madad karo|meri madad karo|how are you( doing)?|kaise ho|kaisi ho|kya haal hai|kya hal hai|(thanks|thank you|thankyou|shukriya|dhanyavaad|dhanyavad)( so much| genie| bhai)?|bye|goodbye|alvida|phir milte hain|see you|(hi|hy|hello|hey|namaste|namaskar|hola|yo)( genie| bhai| twiggy| there)?)$/.test(t);
+  .replace(/^(hi|hy|hello|hey|namaste|namaskar|genie|twiggy bhai|twiggy)( genie| bhai)? (?!(genie|bhai)$)/,'');
+ const conv=/^(tell me about (your ?self|you)|introduce yourself|(tell (me )?)?who (are|r) you|what is your name|tum kaun ho|tum kon ho|aap kaun ho|aap kon ho|kaun ho tum|kon ho tum|tumhara naam kya hai|aapka naam kya hai|apne baa?re? (mein|me) batao|apna intro do|what can you do|what do you do|tum kya kar sakte ho|aap kya kar sakte ho|help( me)?|madad karo|meri madad karo|how are you( doing)?|kaise ho|kaisi ho|kya haal hai|kya hal hai|(thanks|thank you|thankyou|shukriya|dhanyavaad|dhanyavad)( so much| genie| bhai)?|bye|goodbye|alvida|phir milte hain|see you|(hi|hy|hello|hey|namaste|namaskar|hola|yo)( genie| bhai| twiggy| there)?)$/;
+ if(conv.test(t))return true;
+ // Combined talk: "tell me who are you, tum kon ho" said twice.
+ let rest=t;for(let i=0;i<4&&rest;i++){const next=rest.replace(new RegExp('^(?:'+conv.source.slice(2,-2)+')\\b ?'),'');if(next===rest)break;rest=next;}
+ return !!t&&!rest;
 }
 function specificAsk(text){
  if(isConversational(text))return null;
@@ -728,6 +734,7 @@ function specificAsk(text){
  // unavailable dishes get an honest answer + closest, never a repeat
  // of the generic gallery as if it were that dish.
  let raw=text.toLowerCase().replace(/[^a-z0-9₹ ]+/g,' ')
+  .replace(/^\s*(hi|hy|hello|hey|namaste|namaskar|genie|twiggy bhai|twiggy)( genie| bhai)?\s+/,' ')
   .replace(/\b(?:under|below|within|₹|rs)\s*₹?\s*\d{2,5}\b/g,' ')
   .replace(/\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?)\b/g,' ')
   .replace(/\bpanner\b|\bpaner\b/g,'paneer').replace(/\bpistachio\b/g,'pista')
@@ -853,6 +860,7 @@ function classifyIntent(text,ask=parseAsk(text)){
  if(isConversational(text))return 'conversational';
  if(ask.cityCommand)return 'profile';
  if(/\b(delivery (partner|boy|rider|person)|rider|delivery wala)\b/.test(t))return 'order';
+ if(/^(ye|yeh|ye wala|this|it|restaurant|resturant|me resturant|ye restaurant|ye resturant|the restaurant|this restaurant)( (kha|kaha|kahan|where))( (h|hai|he|is))?[?.!]*$/.test(t))return 'general';
  if(ask.modifierOnly)return 'modifier';
  if(/\b(delivery (charge|fee|cost|time)|how long.*deliver|payment|pay kaise|how does (this|it|twiggy|genie) work|kaise kaam karta|order kaise karu|how do i order|minimum order|refund|coupon)\b/.test(t))return 'general';
  if(/\b(order it|order this|just order|place (the )?order|order karo|order kar do|add to cart|view cart|my cart|order id|order status|track(ing)?|mera order|my (last )?order|last order|upper order|cancel (my )?order|review my order|checkout|preview|review|edit|confirm)\b/.test(t)
@@ -874,11 +882,11 @@ async function streamAndRender(text,ask){
  if(out?.address_review)renderAddressReview(out.address_review);
  if(out?.city_conflict)renderCityConflict(out.city_conflict);
  if(out?.cart){state.cart=out.cart;refreshHeader();}
- if(out?.preview){state.preview=out.preview;state.previewFromChat=true;showReview(out.preview);}
+ if(out?.preview){state.preview=out.preview;state.previewFromChat=true;state.step='review';showReview(out.preview);}
  else if(out?.suggestions?.length)renderSuggestionGallery(out.suggestions,ask);
 }
 function renderSuggestionGallery(dishes,ask={}){
- state.lastSuggestions=dishes;
+ state.step='cards_shown';state.lastSuggestions=dishes;
  const wrap=addHTML(`<div class="gallery-wrap"><div class="gallery">${dishes.map((d,i)=>bannerHTML(d,i)).join('')}</div>
   <div class="gal-nav"><button class="gal-btn" data-gal="-1" aria-label="Previous dishes">‹</button>
   <div class="gal-dots">${dishes.map((_,i)=>`<i class="${i===0?'on':''}"></i>`).join('')}</div>
@@ -1053,6 +1061,20 @@ function answerContextQuestion(text){
    ?`Mujhe aapki browser location nahi mili hai. Main abhi ${state.profile.city} city centre se distance estimate kar raha hoon. Exact location ke liye “Use my location” tap kijiye.`
    :`I do not have your browser location yet. I am estimating distances from the ${state.profile.city} city centre. Tap “Use my location” for your exact current location.`);
   return true;}
+ if(/^(ye|yeh|ye wala|this|it|restaurant|resturant|me resturant|mera restaurant|ye restaurant|ye resturant|the restaurant|this restaurant)( (kha|kaha|kahan|where))( (h|hai|he|is))?$/.test(t)
+  ||/^where (is|are) (it|this|the restaurant|these restaurants)$/.test(t)){
+  // "ye kha h" = where are the cards just shown; cross-city gets
+  // the city name, never a four-digit km/min estimate.
+  const seen=new Set(),places=[];
+  for(const d of state.lastSuggestions){if(seen.has(d.restaurant_name))continue;seen.add(d.restaurant_name);
+   const city=d.city||state.profile.city,sane=d.distance_km!=null&&d.distance_km<=60&&city===state.profile.city;
+   places.push(`${d.restaurant_name} — ${city}${sane?', about '+Number(d.distance_km).toFixed(1)+' km away':''}`);}
+  if(!places){addMsg('genie',hing?'Abhi koi restaurant card nahi dikhaya hai. Pehle dish ya craving bataiye, phir main restaurant aur city bata dunga.':'I have not shown any restaurant card yet. Tell me a dish or craving first, then I can say which restaurant and city it is in.');return true;}
+  const other=[...new Set(state.lastSuggestions.map(d=>d.city||state.profile.city))].filter(c=>c!==state.profile.city);
+  addMsg('genie',(hing?'Ye restaurants yahan hain:\n':'These restaurants are here:\n')
+   +places.map(x=>'- '+x).join('\n')
+   +(other.length?(hing?`\nYe ${other.join(', ')} me hai, aapki city ${state.profile.city} se alag, isliye delivery distance nahi dikha raha. City switch karna hai to boliye.`:`\nThese are in ${other.join(', ')}, not your city ${state.profile.city}, so I am not showing a delivery distance. Say the word if you want to switch city.`):''));
+  return true;}
  if(['why','kyun','kyu','kyon'].includes(t)&&state.blockedSweets.length){
   addMsg('genie',blockedSweetText(state.blockedSweets,hing));return true;}
  if(/\b(where is it available|where.*available|kahan milega|kaha milega|kahan available)\b/.test(t)){
@@ -1074,9 +1096,10 @@ async function answerOrderQuestion(text){
  if(location&&state.lastSuggestions.length){
   const seen=new Set(),places=[];
   for(const d of state.lastSuggestions){if(seen.has(d.restaurant_name))continue;seen.add(d.restaurant_name);
-   places.push(`${d.restaurant_name} — ${d.city||state.profile.city}${d.distance_km!=null?', about '+d.distance_km+' km away':''}${d.eta_min?', delivery around '+d.eta_min+' min':''}`);}
-  addMsg('genie',hing?`Exact address mere paas nahi hai, lekin ye restaurants ${state.profile.city} me hain aur aapki location par delivery available hai:\n${places.map(x=>'• '+x).join('\n')}`
-   :`I do not have exact street addresses, but these are in ${state.profile.city} and deliver to you:\n${places.map(x=>'• '+x).join('\n')}`);
+   const city=d.city||state.profile.city,sane=d.distance_km!=null&&d.distance_km<=60&&city===state.profile.city;
+   places.push(`${d.restaurant_name} — ${city}${sane?', about '+Number(d.distance_km).toFixed(1)+' km away':''}${sane&&d.eta_min?', delivery around '+d.eta_min+' min':''}`);}
+  addMsg('genie',hing?`Exact address mere paas nahi hai, lekin ye restaurants yahan hain:\n${places.map(x=>'• '+x).join('\n')}`
+   :`I do not have exact street addresses, but these restaurants are here:\n${places.map(x=>'• '+x).join('\n')}`);
   return true;}
  const partner=/\b(delivery (partner|boy|rider|person)|rider|delivery wala)\b/.test(t);
  const orderQuestion=partner||/(order id|order-id|live track|tracking|order status|mera order|merko order|mujhe order id|order krunga|order karunga|if i order|will i get|upper order|upar order|already ordered|order kra|order kiya|order kar chuka)/.test(t);
@@ -1123,7 +1146,7 @@ function renderAddressReview(review){
  const a=review.address;if(!a)return;
  state.addresses=[a,...state.addresses.filter(x=>x.id!==a.id)];
  state.selectedAddressId=a.id;
- if(review.confirmed)state.addressTickFor=a.id;
+ if(review.confirmed){state.addressTickFor=a.id;state.step='payment_pending';}else state.step='address_review';
  const el=addHTML(`<div class="card">
   <h3>${review.confirmed?'Address confirmed':'Review this address'}</h3>
   <div class="muted">${a.recipient_type==='other'?'For someone else':'For you'} · saved to your account</div>
@@ -1140,7 +1163,7 @@ function renderAddressReview(review){
   try{
    const saved=await api('/api/addresses/'+encodeURIComponent(a.id)+'/confirm',{method:'POST'});
    state.addresses=[saved,...state.addresses.filter(x=>x.id!==saved.id)];
-   state.selectedAddressId=saved.id;state.addressTickFor=saved.id;
+   state.selectedAddressId=saved.id;state.addressTickFor=saved.id;state.step='payment_pending';
    window.dispatchEvent(new CustomEvent('twiggy-address-confirmed',{detail:{id:saved.id}}));
    btn.textContent='✓ Address sahi hai — confirmed';toast('Address confirmed.');
   }catch(e){btn.disabled=false;toast(cleanReply(e.message));}};
@@ -1195,6 +1218,19 @@ async function handleUserText(text){
    addMsg('genie',isHinglish(t)
     ?`Ho gaya — aapki city ${cityCmd} set kar di hai. Ab search ${cityCmd} ke options dikhayega.`
     :`Done — your city is now ${cityCmd}. Search will show ${cityCmd} options.`);
+   return;}
+  if(/^(shi|sahi|theek|thik|ok|okay|haan|yes)? ?(hai|he)? ?(next step|aage kya|aage badho|continue|proceed|next)[.! ]*$/i.test(text)
+   &&(state.step||state.preview||state.plateItems.length||state.lastSuggestions.length)){
+   // Continue from the known step, never a craving clarify.
+   if(state.step==='payment_pending'||state.addressTickFor)
+    addMsg('genie',isHinglish(t)?'Address confirm hai. Ab review me items check karke payment choose kijiye — QR ya Cash on Delivery review card me hai.':'Address is confirmed. Check the items in your review and choose payment — QR or Cash on Delivery are on the review card.');
+   else if(state.step==='address_review'){
+    const btn=document.querySelector('[data-addr-confirm]:not([disabled])');
+    if(btn){btn.click();await new Promise(r=>setTimeout(r,600));}
+    addMsg('genie',isHinglish(t)?'Address confirm ho gaya. Ab review me items check karke payment choose kijiye — QR ya Cash on Delivery.':'Address confirmed. Check the items in your review and choose payment — QR or Cash on Delivery.');}
+   else if(state.preview||state.plateItems.length)
+    addMsg('genie',isHinglish(t)?'Plate ready hai. Review kholiye, address confirm karke payment choose kijiye.':'Your plate is ready. Open the review, confirm the address, then choose payment.');
+   else addMsg('genie',isHinglish(t)?'Cards upar dikhaye hain — jo pasand aaye tap kijiye ya "order it" boliye, phir review aur address aayega.':'The cards are above — tap one you like or say "order it", then review and address come next.');
    return;}
   if(isAddressText(text)){
    const out=await streamChat(text);
@@ -1316,7 +1352,7 @@ async function showReviewFromCart(dish=null){
  if(p.error){addMsg('genie',humanReason(p.message||'Your plate needs a look before ordering.'));return;}
  state.preview={...p,eta_min:p.eta_min??dish?.eta_min,
   distance_km:p.distance_km??dish?.distance_km};
- state.previewFromChat=false;showReview(state.preview);
+ state.previewFromChat=false;state.step='review';showReview(state.preview);
 }
 function addressLine(a){
  return `${a.recipient_name} · ${a.phone} — ${a.address_line}${a.landmark?', near '+a.landmark:''}, ${a.city}${a.pincode?' '+a.pincode:''}`;}
@@ -1440,6 +1476,7 @@ function showReview(p){
    address_line:get('address_line'),landmark:get('landmark'),city:get('city'),
    ...(pinnedLocation?{lat:pinnedLocation.lat,lng:pinnedLocation.lng}:{})};
   if(body.recipient_name.length<1){err.textContent='Add the name of the person receiving it.';return;}
+  const digits=body.phone.replace(/\D/g,'');if(digits.length===11&&/^[6-9]/.test(digits)){err.textContent=`Phone number ${digits} looks invalid (11 digits, should be 10). Please correct it.`;return;}
   if(!/^\+?\d{10,15}$/.test(body.phone.replace(/[\s-]/g,''))){err.textContent='Add a valid phone number for delivery updates.';return;}
   if(body.address_line.length<8){err.textContent='Add the full delivery address.';return;}
   try{

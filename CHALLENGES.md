@@ -673,6 +673,23 @@ Invalid/timeout/no key clarifies with zero cards. Session cache +
 `tests/test_llm_intent_fallback.py` (mock Groq/Gemini, confident
 queries never call the LLM).
 
+## 35. Greeting, location, step awareness (26 Dec)
+
+"hy dosha milega" named a dish "Hy dosa" with a 1239 km / 3415 min
+card (Delhi coords, Hyderabad restaurant); "ye kha h" and "tell who
+are you" got the craving clarify. Root classes: greeting prefixes
+are never content (stripped in router, dish parser and UI mirror),
+who-variants incl. combined "tell me who are you, tum kon ho" are
+intro talk, location follow-ups answer from the last shown cards,
+and far coords fall back to the restaurant city centre while
+cross-city cards/reviews show the city label, never four-digit
+km/min. Chat state now tracks the current step (cards shown, plate,
+review, address review, payment pending): "shi hai next step"
+confirms a pending address and continues to review/payment.
+"mera new address hai" prefix strips; an 11-digit phone is flagged
+by value, never truncated. Guarded by
+`tests/test_intent_greeting_location.py`.
+
 ---
 
 ## Known bottlenecks we accepted

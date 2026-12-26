@@ -127,8 +127,10 @@ def parse_order_restrictions(message, current=None):
 # clarify_reply, foodReply in the UI) is a separate layer.
 _CONVERSATIONAL = (
     ('intro', r'(?:tell me about (?:your ?self|you)|'
-     r'introduce yourself|who are you|what is your name|'
-     r'tum kaun ho|aap kaun ho|tumhara naam kya hai|'
+     r'introduce yourself|(?:tell (?:me )?)?who (?:are|r) you|'
+     r'what is your name|'
+     r'tum kaun ho|tum kon ho|aap kaun ho|aap kon ho|'
+     r'kaun ho tum|kon ho tum|tumhara naam kya hai|'
      r'aapka naam kya hai|apne baa?re? (?:mein|me) batao|'
      r'apna intro do)'),
     ('capabilities', r'(?:what can you do|what do you do|'
@@ -143,22 +145,38 @@ _CONVERSATIONAL = (
      r'(?: genie| bhai| twiggy| there)?'),
 )
 _HINGLISH_CHAT = frozenset(
-    'kaun baare bare kaise kaisi haal hal shukriya dhanyavaad '
+    'kaun kon baare bare kaise kaisi haal hal shukriya dhanyavaad '
     'dhanyavad alvida namaste namaskar madad sakte naam'.split())
 
 
 def _chat_text(message):
     text = ' '.join(re.sub(r'[^a-z0-9 ]+', ' ',
                            (message or '').casefold()).split())
-    # Optional greeting/name prefix: "hy tell me...", "genie, who..."
-    return re.sub(r'^(?:hi|hy|hello|hey|namaste|genie|twiggy bhai) '
-                  r'(?=(?:tell|who|what|how|help|tum|aap|apne|kaise|'
-                  r'kaisi|kya|madad|introduce)\b)', '', text)
+    # Greeting/name prefix is never content: "hy dosha milega" is a
+    # dosa ask, "hy tell me..." is talk. Strip it either way; the
+    # anchored conversational match still keeps food asks food.
+    return re.sub(r'^(?:hi|hy|hello|hey|namaste|namaskar|genie|'
+                  r'twiggy bhai|twiggy)(?: genie| bhai)?\s+(?!(?:genie|bhai)$)', '', text)
 
 
 def _conversational_kind(text):
-    return next((k for k, pattern in _CONVERSATIONAL
+    kind = next((k for k, pattern in _CONVERSATIONAL
                  if re.fullmatch(pattern, text)), None)
+    if kind or not text:
+        return kind
+    # Combined talk: "tell me who are you, tum kon ho" is one intro
+    # ask said twice. If removing conversational phrases empties the
+    # message, it is talk; any leftover word keeps it out.
+    rest, found = text, None
+    for _ in range(4):
+        for k, pattern in _CONVERSATIONAL:
+            stripped = re.sub(rf'^(?:{pattern})\b\s*', '', rest)
+            if stripped != rest:
+                found, rest = found or k, stripped
+                break
+        else:
+            break
+    return found if found and not rest else None
 
 
 def conversational_reply(message):
@@ -240,6 +258,8 @@ _CLOSEST_DESCRIPTIONS = {
 
 def _normalize_dish_text(message):
     text = re.sub(r'[^a-z0-9₹ ]+', ' ', (message or '').casefold())
+    text = re.sub(r'^\s*(?:hi|hy|hello|hey|namaste|namaskar|genie|'
+                  r'twiggy bhai|twiggy)(?: genie| bhai)?\s+', ' ', text)
     text = re.sub(r'\b(?:under|below|within|₹|rs)\s*₹?\s*\d{2,5}\b', ' ', text)
     text = re.sub(r'\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?)\b', ' ', text)
     words = [_DISH_MISSPELLINGS.get(w, w) for w in text.split()]
@@ -397,6 +417,22 @@ def city_command(message=''):
     return match.group(1).title() if match else None
 
 
+def location_followup(message=''):
+    """Where are the last cards: "ye kha h", "me resturant kha h",
+    "restaurant kahan hai", "where is this restaurant". Context
+    question about shown places, never a dish or a craving clarify."""
+    text = _chat_text(message)
+    return bool(re.fullmatch(
+        r'(?:ye|yeh|ye wala|this|it|restaurant|resturant|'
+        r'me resturant|mera restaurant|ye restaurant|ye resturant|'
+        r'the restaurant|this restaurant)'
+        r'(?:\s+(?:kha|kaha|kahan|where))'
+        r'(?:\s+(?:h|hai|he|is))?', text)
+        or re.fullmatch(
+            r'where (?:is|are) (?:these restaurants|the restaurant|'
+            r'this restaurant|it|this)', text))
+
+
 def availability_question(message=''):
     """Yes/no availability ask: "sweets hai?", "dosa milega kya",
     "is sweet available". Cards may follow a yes; a no stays honest."""
@@ -541,6 +577,9 @@ def classify_intent(message, *, has_last_ask=False):
                  r'delivery wala)\b', text):
         return {'intent': 'order', 'kind': 'delivery_partner',
                 'evidence': 'delivery partner status question'}
+    if location_followup(message):
+        return {'intent': 'general', 'kind': 'restaurant_location',
+                'evidence': 'where are the shown restaurants'}
     modifier = modifier_only(message)
     if modifier:
         return {'intent': 'modifier', 'kind': 'modifier',
@@ -968,15 +1007,20 @@ def _valid_coords(lat, lng):
 
 
 def _origin(user, restaurant=None, lat=None, lng=None):
-    if _valid_coords(lat, lng):
-        return lat, lng, 'current_location'
-    if _valid_coords(user.get('lat'), user.get('lng')):
-        return user['lat'], user['lng'], 'profile_location'
-    city = user.get('city') or (restaurant or {}).get('city')
+    # Coords only count when sane for this restaurant: Delhi browser
+    # location against a Hyderabad card gave "1239 km · 3415 min".
+    # Far coords fall back to the restaurant's city centre, and the
+    # UI labels cross-city cards with the city, not km/min.
+    for olat, olng, source in (
+            (lat, lng, 'current_location'),
+            (user.get('lat'), user.get('lng'), 'profile_location')):
+        if _valid_coords(olat, olng) and (
+                not restaurant or haversine_km(
+                    olat, olng, restaurant['lat'],
+                    restaurant['lng']) <= 60):
+            return olat, olng, source
+    city = (restaurant or {}).get('city') or user.get('city')
     same_city = [r for r in store.restaurants if r['city'] == city]
-    if not same_city and restaurant:
-        same_city = [r for r in store.restaurants
-                      if r['city'] == restaurant['city']]
     return (sum(r['lat'] for r in same_city) / len(same_city),
             sum(r['lng'] for r in same_city) / len(same_city),
             'city_centre')
@@ -1362,6 +1406,7 @@ def preview_order(user):
         return {**result, 'confirmation_id': cid, 'within_budget': True,
                 'budget_message': '',
                 'restaurant_name': restaurant.get('name', ''),
+                'restaurant_city': restaurant.get('city', ''),
                 'restaurant_lat': restaurant.get('lat', 0.0),
                 'restaurant_lng': restaurant.get('lng', 0.0),
                 **estimate}

@@ -21,7 +21,7 @@ CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Bangalore', 'Hyderabad',
 _ADDR_WORD = r'(?:address|adress|addres|adres|adrss|addrs|addr)'
 _INTENT = re.compile(
     r'\b(deliver (?:it |this )?to|delivery ' + _ADDR_WORD + r'|my '
-    + _ADDR_WORD + r'|mera ' + _ADDR_WORD + r'|meri ' + _ADDR_WORD
+    + _ADDR_WORD + r'|mera (?:new |naya )?' + _ADDR_WORD + r'|meri (?:new |nayi )?' + _ADDR_WORD
     + r'|' + _ADDR_WORD + r' hai|' + _ADDR_WORD + r' he|ye '
     + _ADDR_WORD + r'|yeh ' + _ADDR_WORD + r'|is ' + _ADDR_WORD
     + r'|iss ' + _ADDR_WORD + r'|' + _ADDR_WORD + r' pe|'
@@ -75,7 +75,7 @@ _BUDGET = re.compile(r'\bunder\s*(?:₹|rs\.?)?\s*\d+\b', re.I)
 _TRIGGER_SEGMENT = re.compile(
     r'^(ye|yeh|is|iss)?\s*(address\s*)?(pe|par|mein|me)?\s*'
     r'(bhej do|bhejo|bhej dena|deliver karo|deliver kar do)?$|'
-    r'^(mera|meri|my)?\s*(address|pata)\s*(hai|he|is)?$|'
+    r'^(mera|meri|my)?\s*(new|naya|nayi)?\s*(address|pata)\s*(hai|he|is)?$|'
     r'^(deliver|send|ship)\s*(it\s*)?(to)?$|'
     r'^(mere dost|meri dost|dost|friend|someone else)?\s*ke liye$|'
     r'^for\s+(me|myself|him|her|someone else)$', re.I)
@@ -191,7 +191,7 @@ def _address_line(text, name, phone, landmark, city):
         seg = re.sub(r'^(ye|yeh|is|iss)\s+address\s+(pe|par|mein|me)\s+'
                      r'(bhej do|bhejo|bhej dena)?\s*:?\s*', '', seg,
                      flags=re.I).strip(' :.-·')
-        seg = re.sub(r'^(mera|meri|my)\s+(address|pata)\s+(hai|he|is)?\s*:?\s*',
+        seg = re.sub(r'^(mera|meri|my)\s+(new\s+|naya\s+|nayi\s+)?(address|pata)\s+(hai|he|is)?\s*:?\s*',
                      '', seg, flags=re.I).strip(' :.-·')
         seg = re.sub(r'\b(mere dost|meri dost|dost|friend|someone else|'
                      + (re.escape(name) if name else r'$^') +
@@ -199,7 +199,7 @@ def _address_line(text, name, phone, landmark, city):
         seg = re.sub(r'\b(phone|mobile|number|call|contact)\b[:\s]*$',
                       '', seg, flags=re.I).strip(' :.-·')
         # Typo'd label in front of the real line: "adrss 22/413 ..."
-        seg = re.sub(r'^(?:my\s+|mera\s+|meri\s+)?' + _ADDR_WORD
+        seg = re.sub(r'^(?:my\s+|mera\s+|meri\s+)?(?:new\s+|naya\s+|nayi\s+)?' + _ADDR_WORD
                      + r'\s*(?:is|hai|he)?[:\s]+', '', seg,
                      flags=re.I).strip(' :.-·')
         seg = re.sub(r'^(?:my\s+|mera\s+)?(?:phone|mobile|number)\s+'
@@ -296,6 +296,16 @@ def parse_address(message, profile=None, draft=None):
     phone_match = _PHONE.search(text)
     phone = (re.sub(r'[\s-]', '', phone_match.group(1))
              if phone_match else draft.get('phone', ''))
+    # 11-digit typo ("85254599656"): flag it, never silently truncate
+    # to a valid-looking 10 digits or ask a generic phone question.
+    invalid_phone = ''
+    if not phone_match:
+        for run in re.findall(r'\+?\d[\d\s-]{9,}\d', text):
+            digits = re.sub(r'\D', '', run)
+            if len(digits) > 10 and not (
+                    len(digits) == 12 and digits.startswith('91')):
+                invalid_phone = digits
+                break
     landmark_match = _LANDMARK.search(text)
     landmark = ((landmark_match.group(1).strip(' ,.;')
                  if landmark_match else '') or draft.get('landmark', ''))
@@ -318,6 +328,7 @@ def parse_address(message, profile=None, draft=None):
     if len(line) < 8 and draft.get('address_line'):
         line = draft['address_line']
     return _finish({
+        'invalid_phone': invalid_phone,
         'recipient_type': 'other' if other else 'self',
         'recipient_name': name,
         'phone': phone,
