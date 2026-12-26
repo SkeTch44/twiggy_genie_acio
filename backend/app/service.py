@@ -7,7 +7,7 @@ import secrets
 import time
 import uuid
 from contextlib import contextmanager
-from sqlalchemy import select, delete
+from sqlalchemy import or_, select, delete
 from . import address_chat, guardrails, db, retrieval
 from .seed import build_seed
 from .profiles import Profile
@@ -882,9 +882,12 @@ class Store:
             return None
         with self.engine.connect() as conn:
             row = conn.execute(select(db.users.c.profile, db.users.c.token_expires_at,
-                                      db.users.c.budget_override_until).where(
-                db.users.c.token_hash == hashlib.sha256(token.encode()).hexdigest())).one_or_none()
-        if not row or (row.token_expires_at and row.token_expires_at < time.time()):
+                                      db.users.c.budget_override_until, db.users.c.token_hash,
+                                      db.users.c.mcp_token_hash).where(or_(
+                db.users.c.token_hash == hashlib.sha256(token.encode()).hexdigest(),
+                db.users.c.mcp_token_hash == hashlib.sha256(token.encode()).hexdigest()))).one_or_none()
+        h=hashlib.sha256(token.encode()).hexdigest()
+        if not row or (h==row.token_hash and row.token_expires_at and row.token_expires_at < time.time()):
             return None
         profile = dict(row.profile)
         profile['_budget_override'] = bool(row.budget_override_until and row.budget_override_until > time.time())
@@ -901,6 +904,17 @@ class Store:
         profile['order_restrictions'] = restrictions
         return profile
 
+    def create_mcp_token(self, user):
+        token='twiggy_mcp_'+secrets.token_urlsafe(32)
+        with self.engine.begin() as conn:
+            conn.execute(db.users.update().where(db.users.c.id==user['id']).values(mcp_token_hash=hashlib.sha256(token.encode()).hexdigest()))
+        return token
+    def revoke_mcp_token(self, user):
+        with self.engine.begin() as conn:
+            conn.execute(db.users.update().where(db.users.c.id==user['id']).values(mcp_token_hash=None))
+    def has_mcp_token(self, user):
+        with self.engine.connect() as conn:
+            return bool(conn.execute(select(db.users.c.mcp_token_hash).where(db.users.c.id==user['id'])).scalar())
     def set_order_restrictions(self, user, restrictions):
         with self.engine.begin() as conn:
             row = conn.execute(select(db.users.c.profile).where(

@@ -1809,7 +1809,18 @@ function openPrefs(){
   <div class="field"><label>Budget per order (₹, blank = no limit)</label><input id="prefBudget" type="number" min="50" step="50" value="${p.budget>=1000000?'':p.budget}"></div>
   <div class="field"><label>City</label><select id="prefCity">${cities.map(c=>`<option ${c===p.city?'selected':''}>${c}</option>`).join('')}</select></div>
   <button class="bigbtn" id="prefSave">Save optional taste</button>
-  <button class="pillbtn" id="prefClear" type="button" style="margin-top:10px">Clear all restrictions</button>`;
+  <button class="pillbtn" id="prefClear" type="button" style="margin-top:10px">Clear all restrictions</button>
+  <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+  <h3>Connect Claude (MCP)</h3>
+  <p style="color:var(--muted);font-size:14px">Generate a token for your account. Orders from Claude show in your My orders. Token is shown once — copy it now. Generating again replaces the old token.</p>
+  <button class="bigbtn" id="mcpGen" type="button">Generate MCP token</button>
+  <div id="mcpOut" style="display:none;margin-top:12px">
+   <div class="field"><label>Your MCP token (shown once)</label><input id="mcpToken" readonly></div>
+   <button class="pillbtn" id="mcpCopy" type="button">Copy token</button>
+   <div class="field" style="margin-top:12px"><label>Claude Code command</label><textarea id="mcpCmd" readonly rows="3" style="width:100%"></textarea></div>
+   <button class="pillbtn" id="mcpCopyCmd" type="button">Copy command</button>
+  </div>
+  <button class="pillbtn" id="mcpRevoke" type="button" style="margin-top:10px">Revoke MCP token</button>`;
  openModal('#prefModal');
  card.querySelector('[data-close]').onclick=closeOverlays;
  card.querySelectorAll('#dietSeg button').forEach(b=>b.onclick=()=>{
@@ -1818,6 +1829,13 @@ function openPrefs(){
  const readPrefs=()=>({diet:card.querySelector('#dietSeg .on')?.dataset.v||'nonveg',
   allergens:[...card.querySelectorAll('#algSeg .on')].map(b=>b.dataset.v),
   budget:$('#prefBudget').value?Math.max(50,+$('#prefBudget').value):1000000,city:$('#prefCity').value});
+ $('#mcpGen').onclick=async()=>{try{const out=await api('/api/mcp-token',{method:'POST'});
+   $('#mcpOut').style.display='block';$('#mcpToken').value=out.token;
+   $('#mcpCmd').value='claude mcp add --transport http twiggy '+location.origin+'/mcp --header "Authorization: Bearer '+out.token+'"';
+   toast('MCP token generated. Copy it now.');}catch(e){toast(cleanReply(e.message));}};
+ $('#mcpCopy').onclick=()=>navigator.clipboard.writeText($('#mcpToken').value).then(()=>toast('Token copied.'));
+ $('#mcpCopyCmd').onclick=()=>navigator.clipboard.writeText($('#mcpCmd').value).then(()=>toast('Command copied.'));
+ $('#mcpRevoke').onclick=async()=>{try{await api('/api/mcp-token',{method:'DELETE'});$('#mcpOut').style.display='none';toast('MCP token revoked.');}catch(e){toast(cleanReply(e.message));}};
  $('#prefClear').onclick=async()=>{try{
    const next={diet:'nonveg',allergens:[],budget:1000000,city:$('#prefCity').value};
    await api('/api/profile',{method:'PUT',body:JSON.stringify({name:state.name||'',...next,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});

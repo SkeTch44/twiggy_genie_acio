@@ -112,6 +112,15 @@ def health():
             "langsmith_configured": harness.langsmith_configured()}
 
 
+@app.get("/api/mcp-token")
+def mcp_token_status(authorization: str | None = Header(None)):
+    return {"exists": service.store.has_mcp_token(_auth(authorization))}
+@app.post("/api/mcp-token")
+def mcp_token_create(authorization: str | None = Header(None)):
+    return {"token": service.store.create_mcp_token(_auth(authorization))}
+@app.delete("/api/mcp-token")
+def mcp_token_revoke(authorization: str | None = Header(None)):
+    service.store.revoke_mcp_token(_auth(authorization)); return {"revoked": True}
 @app.post("/api/eval/token")
 def eval_token(profile: Profile):
     # Required contract: fresh user from profile -> {"token": ...}
