@@ -738,20 +738,22 @@ function specificAsk(text){
   .replace(/\b(?:under|below|within|₹|rs)\s*₹?\s*\d{2,5}\b/g,' ')
   .replace(/\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?)\b/g,' ')
   .replace(/\bpanner\b|\bpaner\b/g,'paneer').replace(/\bpistachio\b/g,'pista')
-  .replace(/\bpiza\b/g,'pizza').replace(/\bbiriyani\b/g,'biryani')
+  .replace(/\bpiza\b/g,'pizza').replace(/\bbiriyani\b|\bbirya+nni\b/g,'biryani')
   .replace(/\bdosha\b|\bdosaa\b/g,'dosa')
   .replace(/\s+/g,' ').trim();
  if(/\b[1-9]\d{5}\b/.test(text))return null; // pincode = address
  if(/\b\d{1,4}\s*\/\s*\d{1,4}\b/.test(text))return null; // house no = address
  if(!raw||/^(what|who|how|why|when|order|add|place|book|reorder)\b/.test(raw))return null;
- const intent=/\b(have|available|milega|milta|chahiye|want|wanna|eat|khana hai|hai kya|get me|give me|khane ka (mn|man|mann|dil)|(mn|man) (hai|h|ho raha))\b/.test(raw);
+ const intent=/\b(have|available|milega|milegi|milta|milti|chahiye|want|wanna|eat|khana hai|hai kya|get me|give me|khane ka (mn|man|mann|dil)|(mn|man) (hai|h|ho raha))\b/.test(raw);
  let cand=raw
+  .replace(/^(?:me|main|mai|i|hum)\s+(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)\s+(?:me|mein|in)\s+(?:hu|hoon|hun|am|hai)\s+/,'')
+  .replace(/^(?:i am|i m|main|me)\s+(?:in\s+)?(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)\s+/,'')
   .replace(/^(?:does|do|did|is|are|can|could|will|would)\s+(?:i|you|we|u|it)?\s*(?:have|get|order)?\s*/,'')
   .replace(/^(?:where\s+is|where\s+can\s+i\s+get)\s+/,'')
   .replace(/^(?:i|we)\s+(?:want|wanna|would like)\s+(?:to\s+)?(?:eat|have|order)?\s*/,'')
   .replace(/^(?:mujhe|merko|mujko)\s+/,'')
   .replace(/^(?:eat|have|get me|give me|show me|find me)\s+/,'')
-  .replace(/\s+(?:available|hai kya|hai|milega(?:\s+kya)?|milta hai|chahiye|khana hai|please|near me|nearby)$/,'')
+  .replace(/\s+(?:available|hai kya|hai|milega(?:\s+kya)?|milegi(?:\s+kya)?|milta hai|milti hai|chahiye|khana hai|please|near me|nearby)$/,'')
   .replace(/\s+(?:khane|khaane)\s+ka\s+(?:mn|man|mann|dil)(?:\s+(?:hai|h|ho raha hai|ho rahi hai))?$/,'')
   .replace(/\s+(?:in|at|me|mein)\s+(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)$/,'')
   .replace(/\s+(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)$/,'')
@@ -766,7 +768,7 @@ function specificAsk(text){
  for(const base of bases)if(cand.includes(base.toLowerCase()))
   return {available:true,requested:base,canonical:base,query:base};
  for(const base of bases){const words=base.toLowerCase().split(' ');
-  if(content.every(t=>words.includes(t))&&(content.length>=2||intent)){
+  if(content.every(t=>words.includes(t))){
    const genericDish=content.length===1;
    return {available:true,requested:genericDish?content[0][0].toUpperCase()+content[0].slice(1):base,
     canonical:genericDish?content[0][0].toUpperCase()+content[0].slice(1):base,query:content.join(' ')};}}
@@ -959,7 +961,7 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
   note='I couldn’t find that near you on Twiggy yet — closest tasty things I found: ';}
  if(ask.specific&&!ask.specific.available){const rank=new Map(ask.specific.preferred.map((n,i)=>[n,i]));
   dishes.sort((a,b)=>(rank.get(a.name.split(' (')[0])??99)-(rank.get(b.name.split(' (')[0])??99));}
- const seenB=new Set();dishes=dishes.filter(d=>{const base=d.name.split(' (')[0].toLowerCase();const k=(ask.query&&!ask.protein&&!ask.jain&&!ask.sweet&&!ask.spicy&&ask.query!=='tasty'&&!ask.specific)?base+'|'+d.restaurant_name:base;if(seenB.has(k))return false;seenB.add(k);return true;});
+ const seenB=new Set();dishes=dishes.filter(d=>{const base=d.name.split(' (')[0].toLowerCase();const k=base;if(seenB.has(k))return false;seenB.add(k);return true;});
  dishes=dishes.slice(0,6);clearStatus();
  if(!dishes.length){const city=ask.city||state.profile.city;
   if(ask.category==='south indian'&&city==='Delhi')
@@ -988,7 +990,7 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
    ?`Haan, ${label} ${ask.city||state.profile.city} me hai: ${examples}.`
    :`Yes — ${label} is available in ${ask.city||state.profile.city}: ${examples}.`);
  }else{
-  const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
+  const bits=[];if(ask.budget)bits.push(dishes.length&&dishes.every(d=>d.price===ask.budget)?'at '+money(ask.budget)+' (nothing below '+money(ask.budget)+')':'under '+money(ask.budget));
   if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push(Math.max(...dishes.map(d=>d.protein_g||0))>=15?'high in protein':'most protein available for your taste');
   if(ask.jain)bits.push('Jain friendly');if(ask.sweet)bits.push('sweet');if(ask.spicy)bits.push('spicy');if(ask.category)bits.push(ask.category);if(ask.city)bits.push('in '+ask.city);
   addMsg('genie',foodReply(text,ask,dishes.length,bits));

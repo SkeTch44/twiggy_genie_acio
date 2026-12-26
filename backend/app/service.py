@@ -229,7 +229,8 @@ def conversational_reply(message):
 # generic sweet gallery as if that answered the question.
 _DISH_MISSPELLINGS = {
     'panner': 'paneer', 'paner': 'paneer', 'pistachio': 'pista',
-    'piza': 'pizza', 'biriyani': 'biryani', 'dossa': 'dosa',
+    'piza': 'pizza', 'biriyani': 'biryani', 'biryanni': 'biryani',
+    'biryaani': 'biryani', 'biryani': 'biryani', 'dossa': 'dosa',
     'noodels': 'noodles', 'sandwitch': 'sandwich', 'burgar': 'burger',
     'dosha': 'dosa', 'dosaa': 'dosa'}
 _GENERIC_FOOD_WORDS = frozenset(
@@ -288,10 +289,18 @@ def dish_availability(message):
     if re.match(r'^(order|add|place|book|reorder)\b', raw):
         return None  # explicit ordering, not an availability question
     intent = bool(re.search(
-        r'\b(have|available|milega|milta|chahiye|want|wanna|eat|'
+        r'\b(have|available|milega|milegi|milta|milti|chahiye|want|wanna|eat|'
         r'khana hai|hai kya|get me|give me|khane ka (?:mn|man|mann|dil)|'
         r'(?:mn|man) (?:hai|h|ho raha))\b', raw))
     candidate = raw
+    candidate = re.sub(
+        r'^(?:me|main|mai|i|hum)\s+(?:delhi|mumbai|bengaluru|bangalore|'
+        r'hyderabad|chennai|pune)\s+(?:me|mein|in)\s+'
+        r'(?:hu|hoon|hun|am|hai)\s+', '', candidate)
+    candidate = re.sub(
+        r'^(?:i am|i m|main|me)\s+(?:in\s+)?'
+        r'(?:delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)'
+        r'\s+', '', candidate)
     for pattern in (
             r'^(?:does|do|did|is|are|can|could|will|would)\s+'
             r'(?:i|you|we|u|it)?\s*(?:have|get|order)?\s*',
@@ -300,7 +309,7 @@ def dish_availability(message):
             r'(?:to\s+)?(?:eat|have|order)?\s*',
             r'^(?:mujhe|merko|mujko)\s+',
             r'^(?:eat|have|get me|give me|show me|find me)\s+',
-            r'\s+(?:available|hai kya|hai|milega(?:\s+kya)?|milta hai|'
+            r'\s+(?:available|hai kya|hai|milega(?:\s+kya)?|milegi(?:\s+kya)?|milta hai|milti hai|'
             r'chahiye|khana hai|please|near me|nearby)$',
             r'\s+(?:khane|khaane)\s+ka\s+(?:mn|man|mann|dil)'
             r'(?:\s+(?:hai|h|ho raha hai|ho rahi hai))?$',
@@ -324,8 +333,7 @@ def dish_availability(message):
     # Partial name of a real dish, e.g. "paneer butter" or "biryani".
     for base in bases:
         base_words = base.casefold().split()
-        if content and all(t in base_words for t in content) and (
-                len(content) >= 2 or intent):
+        if content and all(t in base_words for t in content):
             generic = len(content) == 1
             return {'available': True,
                     'requested': content[0].title() if generic else base,

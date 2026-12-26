@@ -1227,7 +1227,14 @@ class GenieRuntime:
                 session['blocked_sweets'] = (
                     blocked if sweet and not suggestions else [])
                 label = ask['query']
-                under = (f" under ₹{ask['budget']}"
+                # Dataset sweets start at exactly ₹100: when every
+                # card sits on the budget, say "at", never "under".
+                at_cap = bool(ask['budget'] and suggestions and all(
+                    d.get('price') == ask['budget']
+                    for d in suggestions))
+                under = (f" at ₹{ask['budget']} (nothing below "
+                         f"₹{ask['budget']})" if at_cap else
+                         f" under ₹{ask['budget']}"
                          if ask['budget'] else '')
                 if suggestions:
                     # Human phrasing, deterministic facts: variants

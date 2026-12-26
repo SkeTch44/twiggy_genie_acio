@@ -88,7 +88,7 @@ _PLACE = re.compile(
     r'new delhi|delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|'
     r'pune|kolkata|noida|gurgaon|gurugram)\b', re.I)
 _FOOD = re.compile(
-    r'\b(sweet|dessert|meetha|mithai|methai|paneer|biryani|dosa|pizza|'
+    r'\b(sweet|dessert|meetha|mithai|methai|paneer|birya+nni|biriyani|dosha|dosa|pizza|'
     r'tasty|protein|jain|khana|eat|order|restaurant|resturant)\b', re.I)
 
 
@@ -123,7 +123,7 @@ def is_address_message(message=''):
     if _PLACE.search(text) and len(text.split()) >= 4 \
             and not _FOOD.search(text) \
             and not re.search(r'\b(where|kahan|kaha|kha|what|which|'
-                              r'available|milega)\b', text, re.I):
+                              r'available|milega|milegi)\b', text, re.I):
         return True
     # A bare address block: pincode plus a phone number reads as an
     # address even without a trigger phrase.
