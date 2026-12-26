@@ -389,11 +389,10 @@ def _city_empty_reply(label, query, city, hinglish=False):
     names = ', '.join(cities)
     if hinglish:
         return (f'{label} {city} me available nahi hai. '
-                f'{names} me hai. City switch karun? Boliye: '
-                f'"change my taste to {cities[0]} city".')
+                f'{names} me hai. {cities[0]} switch karun? '
+                f'Bas "kro" boliye.')
     return (f'{label} is not available in {city}. It is available in '
-            f'{names}. Want me to switch city? Say: '
-            f'"change my taste to {cities[0]} city".')
+            f'{names}. Switch to {cities[0]}? Just say "yes".')
 
 
 def _location_reply(profile, location, hinglish=False):
@@ -694,6 +693,17 @@ class GenieRuntime:
             chat_reply = service.conversational_reply(message)
             if chat_reply:
                 return deterministic(chat_reply)
+            if not service._chat_text(message):
+                # "?" alone: clarify from context, never a search.
+                last = session.get('last_ask') or {}
+                if last.get('query'):
+                    return deterministic(
+                        f"Samajh nahi aaya — {last['query']} ke options "
+                        'aur dikhaun, ya kuch aur khana hai?'
+                        if hinglish else
+                        f"Sorry, I did not catch that — shall I show "
+                        f"more {last['query']} options, or something else?")
+                return deterministic(service.clarify_reply(message, hinglish))
 
 
             # City command + delivery-partner status come before address
@@ -853,10 +863,11 @@ class GenieRuntime:
             # this chat only. Explicit city command above never asks.
             pending_city = session.get('pending_city_request')
             if pending_city and re.fullmatch(
-                    r'(yes|haan|ha|ok|okay|change|yes change|no|nahi|'
-                    r'nahin|no keep|keep)[.! ]*', text):
+                    r'(yes|haan|ha|ok|okay|change|yes change|kro|karo|'
+                    r'kar do|kr do|haan kro|haan karo|yes karo|switch|'
+                    r'switch karo|no|nahi|nahin|no keep|keep)[.! ]*', text):
                 session['pending_city_request'] = None
-                if text.startswith(('yes', 'haan', 'ha', 'ok', 'change')):
+                if not text.startswith(('no', 'nahi', 'nahin', 'keep')):
                     await run_in_threadpool(
                         service.store.set_city, {'id': user_id},
                         pending_city['city'])
@@ -888,6 +899,33 @@ class GenieRuntime:
                         'from': profile.get('city'), 'to': city,
                         'options': ['yes', 'no']}})
 
+            def city_empty_offer(query, city, label, hing):
+                # Offer is actionable: "kro"/"yes" switches and
+                # continues the original request, never clarifies.
+                reply = _city_empty_reply(label, query, city, hing)
+                if reply:
+                    targets = [c for c in service.cities_with(query)
+                               if c != city]
+                    if targets:
+                        session['pending_city_request'] = {
+                            'city': targets[0], 'message': message}
+                return reply
+            route0 = service.classify_intent(message)
+            if route0['kind'] == 'friend_order':
+                conflict = city_conflict(route0.get('city'))
+                if conflict:
+                    return conflict
+                city = route0.get('city') or profile.get('city')
+                session['pending_friend_order'] = {'city': city}
+                return deterministic(
+                    (f'Theek hai, dost ke liye {city} me order karte '
+                     'hain. Uske liye kya khana hai? Dish ya craving '
+                     'bataiye, aur diet/allergy/budget bhi agar hai to.'
+                     if mirror else
+                     f'Okay, ordering for your friend in {city}. '
+                     'What would she like? Tell me a dish or craving, '
+                     'plus her diet, allergy or budget if any.'),
+                    extra={'friend_order': {'city': city}})
             # Address in chat + human-in-the-loop review. The user types
             # the address naturally; extraction (deterministic, LLM only
             # for missing fields) saves it, then the user must confirm
@@ -940,7 +978,7 @@ class GenieRuntime:
                                'number.')
                     known = ', '.join(
                         str(parsed_address[k]) for k in
-                        ('recipient_name', 'address_line', 'city')
+                        ('address_line', 'city')
                         if parsed_address.get(k))
                     return deterministic(
                         (f'Address note kar liya ({known}). {ask}'
@@ -1088,9 +1126,9 @@ class GenieRuntime:
                              'Here are options:'),
                             suggestions=suggestions, blocked=blocked)
                     session['last_search'] = None
-                    city_empty = _city_empty_reply(
-                        availability['canonical'], query, search_city,
-                        mirror)
+                    city_empty = city_empty_offer(
+                        query, search_city,
+                        availability['canonical'], mirror)
                     if city_empty and search_city not in \
                             service.cities_with(query):
                         return deterministic(city_empty,
@@ -1353,11 +1391,11 @@ class GenieRuntime:
                          f"No sweet fits that budget. The closest sweet is "
                          f"{nearest['name']} at ₹{nearest['price']}."))
                 city = ask['city'] or profile.get('city')
-                city_empty = _city_empty_reply(
-                    label.title(), ask['query'], city,
+                city_empty = city_empty_offer(
+                    ask['query'], city, label.title(),
                     hinglish or 'hai' in text)
                 if city_empty and city not in service.cities_with(
-                        ask['query']) and not ask['budget']:
+                        ask['query']):
                     return deterministic(city_empty, blocked=blocked)
                 return deterministic(
                     (f'Is budget me koi {label} option nahi hai.'

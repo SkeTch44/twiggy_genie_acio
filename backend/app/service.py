@@ -20,7 +20,7 @@ DESSERT_BASES = frozenset({
     'Gulab Jamun', 'Rasmalai', 'Chocolate Brownie', 'Fruit Custard',
     'Peanut Chikki'})
 # Fuzzy: meetha/methaa/mitha/mithai/methai are one word, many spellings.
-_SWEET_RE = re.compile(r'\b(sweets?|desserts?|m[ei]+th[ai]+s?)\b')
+_SWEET_RE = re.compile(r'\b(sweets?z?|sweetz|desserts?z?|m[ei]+th[ai]+s?)\b')
 # Spicy intent is likewise a hard category: desserts must never appear
 # for "spiecy under 100" (the Fruit Custard/Rasmalai bug).
 SPICY_BASES = frozenset({
@@ -85,7 +85,7 @@ def parse_order_restrictions(message, current=None):
                  r'sab chalega|koi restriction nahi)\b', text):
         return {}
     someone_else = bool(re.search(
-        r'\b(someone else|for my friend|for a friend|for him|for her|'
+        r'\b(someone else|for my fr(?:iend|ind)|for a fr(?:iend|ind)|my fr(?:iend|ind)|meri dost|mere dost|for him|for her|'
         r'dusre ke liye|doosre ke liye|dost ke liye)\b', text))
     diet = None
     if re.search(r'\bjain\b', text):
@@ -156,7 +156,7 @@ def _chat_text(message):
     # dosa ask, "hy tell me..." is talk. Strip it either way; the
     # anchored conversational match still keeps food asks food.
     return re.sub(r'^(?:hi|hy|hello|hey|namaste|namaskar|genie|'
-                  r'twiggy bhai|twiggy)(?: genie| bhai)?\s+(?!(?:genie|bhai)$)', '', text)
+                  r'twiggy bhai|twiggy)(?: genie| bhai| jenny| jeni)?\s+(?!(?:genie|bhai)$)', '', text)
 
 
 def _conversational_kind(text):
@@ -232,9 +232,9 @@ _DISH_MISSPELLINGS = {
     'piza': 'pizza', 'biriyani': 'biryani', 'biryanni': 'biryani',
     'biryaani': 'biryani', 'biryani': 'biryani', 'dossa': 'dosa',
     'noodels': 'noodles', 'sandwitch': 'sandwich', 'burgar': 'burger',
-    'dosha': 'dosa', 'dosaa': 'dosa'}
+    'dosha': 'dosa', 'dosaa': 'dosa', 'pao': 'pav', 'sweetsz': 'sweet', 'sweetz': 'sweet'}
 _GENERIC_FOOD_WORDS = frozenset(
-    'sweet sweets dessert desserts meetha methaa meethaa mitha mithaas mithai methai meethai tasty yummy popular best '
+    'suggest suggestion sweet sweets sweetsz sweetz dessert desserts meetha methaa meethaa mitha mithaas mithai methai meethai tasty yummy popular best '
     'ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado '
     'twiggy bhai hoga south north indian continental contimental '
     'dikhao dikha dijiye chahiye khila khilao '
@@ -260,9 +260,11 @@ _CLOSEST_DESCRIPTIONS = {
 def _normalize_dish_text(message):
     text = re.sub(r'[^a-z0-9₹ ]+', ' ', (message or '').casefold())
     text = re.sub(r'^\s*(?:hi|hy|hello|hey|namaste|namaskar|genie|'
-                  r'twiggy bhai|twiggy)(?: genie| bhai)?\s+', ' ', text)
+                  r'twiggy bhai|twiggy)(?: genie| bhai| jenny| jeni)?\s+', ' ', text)
     text = re.sub(r'\b(?:under|below|within|₹|rs)\s*₹?\s*\d{2,5}\b', ' ', text)
-    text = re.sub(r'\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?)\b', ' ', text)
+    text = re.sub(r'\b\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?|rs|ki|ka)\b', ' ', text)
+    text = re.sub(r'^(?:can|could|will) you (?:please )?(?:order|get|bring)(?: me)?\s+', ' ', text)
+    text = re.sub(r'^(?:suggest|recommend)(?: me)?\s+', ' ', text)
     words = [_DISH_MISSPELLINGS.get(w, w) for w in text.split()]
     return ' '.join(words)
 
@@ -284,6 +286,8 @@ def dish_availability(message):
     if re.search(r'\b\d{1,4}\s*/\s*\d{1,4}\b', message or ''):
         return None  # house number = address, never a dish
     raw = _normalize_dish_text(message)
+    if re.search(r'\b(order for|for my fr(?:iend|ind)|meri dost|mere dost|dost ke liye|she lives|he lives|lives in)\b', raw):
+        return None  # recipient context, not a dish name
     if not raw or raw.split()[0] in ('what', 'who', 'how', 'why', 'when'):
         return None
     if re.match(r'^(order|add|place|book|reorder)\b', raw):
@@ -374,7 +378,7 @@ def dish_availability(message):
 
 
 _CATEGORIES = (
-    ('sweet', r'\b(sweets?|desserts?|m[ei]+th[ai]+s?)\b'),
+    ('sweet', r'\b(sweets?z?|sweetz|desserts?z?|m[ei]+th[ai]+s?)\b'),
     ('spicy', r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b'),
     ('south indian', r'\bsouth ?indian\b'),
     ('north indian', r'\bnorth ?indian\b'),
@@ -397,7 +401,7 @@ def city_in_message(message=''):
     food/category/dish signal, so addresses stay addresses."""
     text = (message or '').casefold()
     for city in _CITIES:
-        if re.search(rf'\b(?:in|at)\s+{city.casefold()}\b|'
+        if re.search(rf'\b(?:in|at)\s+(?:the\s+)?{city.casefold()}\b|'
                      rf'\b{city.casefold()}\s+(?:me|mein)\b', text):
             return city
     if category_of(message) or dish_availability(message):
@@ -488,7 +492,9 @@ def category_of(message=''):
 def budget_from_message(message=''):
     text = (message or '').casefold()
     match = (re.search(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*(\d{2,5})', text)
-             or re.search(r'(\d{2,5})\s*(?:ke andar|ke ander|tak|rupees?)\b', text))
+             or re.search(r'(\d{2,5})\s*(?:ke andar|ke ander|tak|rupees?|rs\.?)\b', text)
+             or (re.search(r'(\d{2,5})\s+(?:ki|ka)\b', text)
+                 if category_of(text) else None))
     return int(match.group(1)) if match else None
 
 
@@ -603,6 +609,9 @@ def classify_intent(message, *, has_last_ask=False):
     unclear: no evidence — clarify, never cards, never poison context
     """
     text = _chat_text(message)
+    if not text:
+        return {'intent': 'unclear', 'kind': 'punctuation',
+                'evidence': 'punctuation only, needs context clarify'}
     kind = _conversational_kind(text)
     if kind:
         return {'intent': 'conversational', 'kind': kind,
@@ -622,6 +631,14 @@ def classify_intent(message, *, has_last_ask=False):
     if location_followup(message):
         return {'intent': 'general', 'kind': 'restaurant_location',
                 'evidence': 'where are the shown restaurants'}
+    if re.search(r'\b(order for|for my fr(?:iend|ind)|meri dost|mere dost|'
+                 r'dost ke liye|she lives|he lives)\b', text) \
+            and not category_of(message) \
+            and not dish_availability(message) \
+            and not address_chat.is_address_message(message):
+        return {'intent': 'order', 'kind': 'friend_order',
+                'evidence': 'ordering for someone else, dish not stated',
+                'city': city_in_message(message)}
     modifier = modifier_only(message)
     if modifier:
         return {'intent': 'modifier', 'kind': 'modifier',

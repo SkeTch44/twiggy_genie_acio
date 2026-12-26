@@ -29,7 +29,7 @@ _INTENT = re.compile(
     r'bhej dena|send it to|ship to|' + _ADDR_WORD + r'\s*:|'
     r'pata hai|mera pata|my number is|mera number|number hai|'
     r'phone number is|mobile number is)\b', re.I)
-_PHONE = re.compile(r'(?:\+91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})\b')
+_PHONE = re.compile(r'(?:\+91[\s-]?)?([6-9](?:[\s-]?\d){9})\b')
 _PINCODE = re.compile(r'\b([1-9]\d{5})\b')
 _CONFIRM = re.compile(
     r'\b(' + _ADDR_WORD + r' sahi hai|' + _ADDR_WORD + r' sahi he|'
@@ -47,7 +47,7 @@ _OTHER = re.compile(
     r'friend ke liye|for him|for her|uske liye|unke liye|bhai ke liye|'
     r'behen ke liye|sister ke liye|brother ke liye)\b', re.I)
 _LANDMARK = re.compile(
-    r'\b(?:near|landmark[:\s]*|ke paas|paas me|paas mein)\s+([^,.;]+)', re.I)
+    r'\b(?:near|landmark\s*(?:is|:)?|ke paas|paas me|paas mein)\s+([^,.;]+)', re.I)
 _NAME_PATTERNS = (
     re.compile(r'\bdeliver (?:it |this )?to\s+([A-Za-z][A-Za-z ]{0,40}?)(?:,|;|\d|$)'),
     re.compile(r'\bsend it to\s+([A-Za-z][A-Za-z ]{0,40}?)(?:,|;|\d|$)'),
@@ -174,8 +174,17 @@ def _address_line(text, name, phone, landmark, city):
                       r'[\s-]?' + re.escape(phone[5:]) + r'\b', ' ', work,
                       flags=re.I)
     if landmark:
-        work = re.sub(r'\b(?:near|landmark[:\s]*|ke paas|paas me|paas mein)\s+'
+        work = re.sub(r'\b(?:near|landmark\s*(?:is|:)?|ke paas|paas me|paas mein)\s+'
                       + re.escape(landmark), ' ', work, flags=re.I)
+    work = re.sub(r'\b(?:pin\s?code|code)\s*(?:is|:)?\s*([1-9]\d{5})\b',
+                  r' \1 ', work, flags=re.I)
+    work = re.sub(r'\b(?:my\s+|mera\s+)?(?:phone|mobile|number)\s*'
+                  r'(?:is|hai|he)?[:\s]*\+?\d[\d\s-]{7,}\d\b',
+                  ' ', work, flags=re.I)
+    work = re.sub(r"\bit'?s\s+\+?\d[\d\s-]{7,}\d\b", ' ', work,
+                  flags=re.I)
+    work = re.sub(r'\b(?:delivable|deliverable|delivery)\s+person\b.*$',
+                  ' ', work, flags=re.I)
     segments = []
     for segment in re.split(r'[,;\n]', work):
         seg = re.sub(r'\s+', ' ', segment).strip(' :.-·')
@@ -221,6 +230,9 @@ def _address_line(text, name, phone, landmark, city):
         line = re.sub(r'\b' + re.escape(city) + r'\b', '', line,
                       flags=re.I)
     line = re.sub(r'\s*,\s*', ', ', line)
+    line = re.sub(r'\s+', ' ', line).strip(' ,.-·')
+    line = re.sub(r'(,\s*)+', ', ', line).strip(' ,')
+    line = re.sub(r'\b(and|aur)\b(?=\s*(?:,|$))', '', line, flags=re.I)
     line = re.sub(r'\s+', ' ', line).strip(' ,.-·')
     line = re.sub(r'(,\s*)+', ', ', line).strip(' ,')
     return line
@@ -278,6 +290,12 @@ def parse_address(message, profile=None, draft=None):
     draft = draft or {}
     # Draft continuation: a lone phone number / short reply completes
     # the pending draft instead of starting a new intent.
+    if draft:
+        phone_match = _PHONE.search(text)
+        if phone_match and 'phone' in (draft.get('missing') or []):
+            merged = {**draft,
+                      'phone': re.sub(r'[\s-]', '', phone_match.group(1))}
+            return _finish(merged)
     if draft and not _INTENT.search(text) \
             and not is_address_message(text):
         phone_match = _PHONE.search(text)
@@ -300,10 +318,10 @@ def parse_address(message, profile=None, draft=None):
     # to a valid-looking 10 digits or ask a generic phone question.
     invalid_phone = ''
     if not phone_match:
-        for run in re.findall(r'\+?\d[\d\s-]{9,}\d', text):
+        for run in re.findall(r'\+?\d[\d\s-]{7,}\d', text):
             digits = re.sub(r'\D', '', run)
-            if len(digits) > 10 and not (
-                    len(digits) == 12 and digits.startswith('91')):
+            if len(digits) in (9, 11) or (len(digits) > 10 and not (
+                    len(digits) == 12 and digits.startswith('91'))):
                 invalid_phone = digits
                 break
     landmark_match = _LANDMARK.search(text)
@@ -317,7 +335,7 @@ def parse_address(message, profile=None, draft=None):
     city = city or profile.get('city') or ''
     name = _extract_name(text) or draft.get('recipient_name', '')
     other = bool(_OTHER.search(text)) or draft.get('recipient_type') == 'other'
-    profile_name = (profile.get('name') or '').strip()
+    profile_name = _clean_name(profile.get('name') or '')
     if not name and not other:
         name = profile_name
     if name and profile_name and not other:
