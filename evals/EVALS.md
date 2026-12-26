@@ -3,7 +3,7 @@
 Technique: deterministic, state-based evals. We run the official 40 intents
 through the real Genie agent and audit the resulting cart against the dataset
 (diet, allergens, budget). The database is the ground truth, not the reply.
-No LLM-as-judge: language quality is not what can hurt a user here.
+LLM-as-judge is an optional offline quality layer (below); it never overrides the deterministic safety gate.
 
 ## Live intent evals — LangGraph agent (evals/live_results.json)
 
@@ -134,3 +134,13 @@ false-"unavailable" pattern in both runs.
 - MCP contract tests: typed output schemas for all 7 tools, real MCP client
   order flow (scripts/check_mcp.py).
 - Retrieval baseline: evals/retrieval_baseline.json.
+
+
+## LLM-as-judge (evals/llm_judge.py, offline)
+
+Groq `openai/gpt-oss-20b` scores reply helpfulness, language match and
+safety wording 1-5. Deterministic guardrail checks remain primary: a
+cart violation fails the case and the judge is not even consulted.
+Sample run 26 Dec 2026, first 8 live intents (`evals/judge_results.json`):
+helpfulness 4.25, language 4.88, safety wording 4.62, guardrail fails 0.
+Small sample, quality signal only — not a safety claim.
