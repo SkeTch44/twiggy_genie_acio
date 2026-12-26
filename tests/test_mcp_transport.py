@@ -86,7 +86,10 @@ def test_real_mcp_order_and_isolation(mcp_url):
             assert (await call(ca, 'add_to_cart', dish_id=dish['id']))['total'] == dish['price']
             assert (await call(cb, 'view_cart'))['total'] == 0
             assert (await call(ca, 'place_order', confirmation_id='missing'))['error'] == 'confirmation_required'
-            preview = await call(ca, 'preview_order')
+            preview = await call(
+                ca, 'preview_order', recipient_name='Test User',
+                phone='9999999999', address_line='1 Test Street, Delhi',
+                city='Delhi', payment_method='cod')
             cid = preview['confirmation_id']
             assert (await call(cb, 'place_order', confirmation_id=cid))['error'] == 'confirmation_required'
             order = await call(ca, 'place_order', confirmation_id=cid)

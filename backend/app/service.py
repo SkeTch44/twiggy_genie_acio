@@ -152,6 +152,8 @@ _HINGLISH_CHAT = frozenset(
 def _chat_text(message):
     text = ' '.join(re.sub(r'[^a-z0-9 ]+', ' ',
                            (message or '').casefold()).split())
+    text = re.sub(r'\b(what|how|where|when|why|who)s\b',
+                  r'\1 is', text)
     # Greeting/name prefix is never content: "hy dosha milega" is a
     # dosa ask, "hy tell me..." is talk. Strip it either way; the
     # anchored conversational match still keeps food asks food.
@@ -751,6 +753,10 @@ def classify_intent(message, *, has_last_ask=False):
                 else 'named' if named else 'food',
                 'evidence': 'category/dish/food signal',
                 'category': category, 'named': named}
+    topic = unrelated_topic(text)
+    if topic:
+        return {'intent': 'general', 'kind': topic,
+                'evidence': 'unrelated topic, no food signal'}
     if re.match(r'^(what|how|why|when|where|which|who|kya|kaise|'
                 r'kyun|kab|kahan)\b', text) or text.endswith('?'):
         return {'intent': 'general', 'kind': 'question',
@@ -759,17 +765,111 @@ def classify_intent(message, *, has_last_ask=False):
             'evidence': 'no conversational/food/order signal'}
 
 
-def clarify_reply(message, hinglish=False):
-    """Phrasing layer for unclear intent: ask, never guess cards."""
+_UNRELATED_TOPICS = (
+    ('weather', r'\b(weather|mausam|barish|baarish|rain|temperature|'
+     r'garmi|sardi)\b'),
+    ('system', r'\b(server|hosting|backend|database|api key|'
+     r'which model|what model|llm|source code|tech stack|'
+     r'running on|deployed)\b'),
+    ('personal', r'\b(crave about you|love you|marry me|date me|'
+     r'girlfriend|boyfriend|your age|how old are you|'
+     r'where do you live|tumhari age|shaadi karogi|shaadi karoge|'
+     r'are you (an? )?(ai|robot|human)|who (made|created|built) you)\b'),
+    ('cities', r'\b(which cities|what cities|kis city|kin cities|'
+     r'available in which|serve in)\b'),
+    ('unrelated', r'\b(stock|share market|cricket|football|news|'
+     r'prime minister|capital of|write (a |the )?code|python code|'
+     r'homework|essay|translate|joke sunao|tell me a joke|'
+     r'movie|song|gaana|politics|election)\b'),
+)
+
+
+def unrelated_topic(text):
+    for kind, pattern in _UNRELATED_TOPICS:
+        if re.search(pattern, text):
+            return kind
+    return None
+
+
+def unrelated_reply(message, hinglish=False):
+    """Scope reply for queries that are not about food or Twiggy.
+
+    Deterministic and topic-aware, so Genie never answers as a
+    general chatbot and never repeats the craving clarify template
+    for a question it understood perfectly well.
+    """
+    text = _chat_text(message)
+    topic = unrelated_topic(text) or 'unrelated'
+    if hinglish or re.search(r'\b(kya|kaise|hai|batao|sunao)\b', text):
+        replies = {
+            'weather': 'Mausam ka toh mujhe nahi pata, main khane ka '
+                       'Genie hoon. Bhookh lagi ho to dish ya craving '
+                       'bataiye, main options dikhata hoon.',
+            'system': 'Server aur andar ki technical details main '
+                      'share nahi karta. Main Twiggy ka food Genie '
+                      'hoon — khana dhoondhna, plate banana aur order '
+                      'track karna mera kaam hai.',
+            'personal': 'Ha, main sirf khane ke liye bana hoon. '
+                        'Mere baare mein craving chhodo, kisi dish ki '
+                        'craving bataiye, wahi best rahega.',
+            'cities': 'Main abhi Delhi, Mumbai, Bengaluru, Hyderabad, '
+                      'Chennai aur Pune mein khana dikhata hoon.',
+            'unrelated': 'Ye mere kaam se bahar hai, main Twiggy ka '
+                         'food-ordering Genie hoon. Dish, craving, '
+                         'budget ya diet bataiye, main safe options '
+                         'dikhata hoon.',
+        }
+    else:
+        replies = {
+            'weather': "I don't know the weather, I'm a food Genie. "
+                       'If you are hungry, tell me a dish or a craving '
+                       'and I will show you options.',
+            'system': "I don't share server or internal technical "
+                      "details. I'm Twiggy's food Genie — finding "
+                      'food, building your plate and tracking your '
+                      'order is my job.',
+            'personal': "Ha, I'm made only for food. Skip craving "
+                        'about me, tell me a dish you are craving '
+                        'instead.',
+            'cities': 'I show food in Delhi, Mumbai, Bengaluru, '
+                      'Hyderabad, Chennai and Pune right now.',
+            'unrelated': "That's outside my job — I'm Twiggy's "
+                         'food-ordering Genie. Tell me a dish, '
+                         'craving, budget or diet and I will show '
+                         'safe options.',
+        }
+    return replies[topic]
+
+
+def clarify_reply(message, hinglish=False, variant=0):
+    """Phrasing layer for unclear intent: ask, never guess cards.
+
+    Variants rotate per session so repeated unclear messages do not
+    get the identical template back every time.
+    """
     if hinglish or re.search(
             r'\b(bhai|kuch|khila|accha|isko|kar do)\b',
             (message or '').casefold()):
-        return ('Samajh nahi aaya — kya khana hai? Dish ya craving '
-                'bataiye, jaise "methai", "spicy under 100" ya '
-                '"paneer butter masala".')
-    return ('I want to get this right — what are you craving? '
+        replies = [
+            'Samajh nahi aaya — kya khana hai? Dish ya craving '
+            'bataiye, jaise "methai", "spicy under 100" ya '
+            '"paneer butter masala".',
+            'Thoda aur bataiye, phir main sahi options dikhata hoon. '
+            'Meetha, spicy, ya koi dish ka naam?',
+            'Ye wala samajh nahi aaya. Budget bata dijiye ya dish '
+            'ka naam, main wahi se shuru karta hoon.',
+        ]
+    else:
+        replies = [
+            'I want to get this right — what are you craving? '
             'Name a dish or a mood, like "sweet", "spicy under 100" '
-            'or "paneer butter masala".')
+            'or "paneer butter masala".',
+            "I didn't catch that. Give me a dish, a mood or a "
+            'budget and I will take it from there.',
+            'Not sure what you mean yet. Sweet, spicy, or a dish '
+            'name — any one of those works.',
+        ]
+    return replies[variant % len(replies)]
 
 
 _LLM_CATEGORIES = frozenset(

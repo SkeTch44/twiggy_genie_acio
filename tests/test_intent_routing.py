@@ -97,14 +97,16 @@ def test_runtime_unclear_general_zero_cards_no_poisoning():
         assert faq['suggestions'] == [] and 'craving' in faq['reply']
         general = await runtime.chat(
             token, user['id'], 'what is the capital of France')
-        assert general['reply'] == 'Paris.'
+        # Unrelated questions get the deterministic scope reply,
+        # never a free-form LLM answer.
+        assert 'food-ordering Genie' in general['reply']
         assert general['suggestions'] == []
         assert general['preview'] is None
         merged = await runtime.chat(token, user['id'], 'UNDER 100')
         assert merged['suggestions']
         assert all(s['name'].split(' (')[0] in service.DESSERT_BASES
                    for s in merged['suggestions'])
-        assert len(calls) == 1  # only the general question hit the LLM
+        assert len(calls) == 0  # nothing here needed the LLM
 
     asyncio.run(scenario())
 

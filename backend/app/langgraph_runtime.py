@@ -711,6 +711,13 @@ class GenieRuntime:
                     'blocked_matches': blocked or [], 'usage': None,
                     'model_provider': 'deterministic', **extra})
 
+            def clarify():
+                session['clarify_turn'] = \
+                    session.get('clarify_turn', 0) + 1
+                return deterministic(service.clarify_reply(
+                    message, hinglish,
+                    variant=session['clarify_turn'] - 1))
+
             # Greeting/intro/help/thanks/bye: short Genie reply, zero
             # cards, and last_ask/last_search untouched so a following
             # "under 100" still merges into the previous food ask.
@@ -727,7 +734,7 @@ class GenieRuntime:
                         if hinglish else
                         f"Sorry, I did not catch that — shall I show "
                         f"more {last['query']} options, or something else?")
-                return deterministic(service.clarify_reply(message, hinglish))
+                return clarify()
 
 
             # Remember a named dish + budget even when the sentence
@@ -1097,6 +1104,23 @@ class GenieRuntime:
                             'city': targets[0], 'message': message}
                 return reply
             route0 = service.classify_intent(message)
+            if route0['intent'] == 'general' and route0['kind'] in (
+                    'weather', 'system', 'personal', 'cities',
+                    'unrelated'):
+                return deterministic(
+                    service.unrelated_reply(message, mirror))
+            if (route0['intent'] == 'general'
+                    and route0['kind'] == 'question'
+                    and not (session.get('blocked_sweets')
+                             or session.get('last_ask')
+                             or session.get('last_search')
+                             or (cart and cart.get('items'))
+                             or session.get('step'))):
+                # A bare question with no food context is unrelated.
+                # With context ("why" after blocked sweets) it is a
+                # follow-up and keeps its contextual answer below.
+                return deterministic(
+                    service.unrelated_reply(message, mirror))
             if route0['kind'] == 'injection':
                 mention = service.dish_mention(message)
                 offer = (f' Main {mention} budget me dhundh sakta '
@@ -1557,8 +1581,7 @@ class GenieRuntime:
                 # timeout or no key: clarify, zero cards.
                 intent = await self._llm_intent(message, session)
                 if not intent:
-                    return deterministic(
-                        service.clarify_reply(message, hinglish))
+                    return clarify()
                 if intent['diet'] or intent['allergens']:
                     restrictions = {
                         'diet': intent['diet'] or profile.get('diet'),

@@ -1025,7 +1025,8 @@ function classifyIntent(text,ask=parseAsk(text)){
  if(vague&&!ask.query&&!ask.specific)return 'unclear';
  if(ask.query||ask.specific||ask.protein||ask.jain||ask.kcal
   ||/\b(tasty|yummy|popular|best|food|khana|lunch|dinner|restaurant|menu|dish|bhookh|hungry|eat|khila|dikhao|compare)\b/.test(t))return 'food';
- if(/^(what|how|why|when|where|which|who|kya|kaise|kyun|kab|kahan)\b/.test(t)||t.endsWith('?'))return 'general';
+ if(!ask.query&&!ask.specific&&/\b(weather|mausam|server|hosting|backend|database|crave about you|love you|marry me|stock|cricket|prime minister|capital of|write (a |the )?code|homework)\b/.test(t))return 'general';
+ if(/^(what|how|why|when|where|which|who|whats|hows|wheres|whens|whys|whos|kya|kaise|kyun|kab|kahan)\b/.test(t)||t.endsWith('?'))return 'general';
  return 'unclear';
 }
 async function streamAndRender(text,ask){
