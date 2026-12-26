@@ -81,6 +81,26 @@ genie_memory = Table('genie_memory', metadata,
     Column('user_id', ForeignKey('users.id'), primary_key=True),
     Column('receipt', JSON, nullable=False))
 
+# LLM Ops tracing: one row per agent run, no message text/PII/secrets.
+run_traces = Table('run_traces', metadata,
+    Column('id', String, primary_key=True),
+    Column('user_id', String, nullable=False, index=True),
+    Column('created_at', Float, nullable=False),
+    Column('intent_source', String, nullable=False),
+    Column('provider', String, nullable=False),
+    Column('latency_ms', Integer, nullable=False),
+    Column('tokens', Integer, nullable=True),
+    Column('tools', JSON, nullable=False),
+    Column('guardrail', String, nullable=False),
+    Column('error', String, nullable=True))
+# Semantic memory: durable facts distilled from episodic chats by a small
+# LLM. Explicit taste/allergens live in users.profile and always win.
+semantic_facts = Table('semantic_facts', metadata,
+    Column('user_id', ForeignKey('users.id'), primary_key=True),
+    Column('facts', JSON, nullable=False),
+    Column('chat_count', Integer, nullable=False, default=0),
+    Column('updated_at', Float, nullable=False))
+
 # Deletable chat history shown in the sidebar. Messages are display
 # history; deleting a row also clears the runtime context for the user.
 chat_sessions = Table('chat_sessions', metadata,

@@ -199,3 +199,23 @@ flowchart TD
 - **Bonus paths.** Group orders (shared link, per-friend guardrails,
   host checkout re-checks), calorie estimates (INDB/ICMR-NIN, labelled),
   Hinglish replies, voice input (Web Speech), SSE order tracking.
+
+## Harness layer: tracing, semantic memory, consolidation
+
+- **Tracing (LLM Ops):** every agent run writes one `run_traces` SQL row
+  (intent source, provider, latency, tokens, tools, guardrail outcome,
+  error class; no message text/PII/secrets). `GET /api/metrics` returns
+  the summary: runs, avg latency, guardrail and intent-source counts.
+  Loop: trace -> observe/eval -> diagnose -> gate -> release.
+- **Semantic memory (hybrid RAG):** dish embeddings via Gemini
+  `gemini-embedding-001` (768-dim, pgvector). Safe enable path:
+  1. `DATABASE_URL=<supabase session pooler> GOOGLE_API_KEY=... python scripts/generate_embeddings.py`
+  2. Set `RAG_MODE=hybrid` in Render, redeploy.
+  3. Verify `/api/metrics` shows `"rag_mode": "hybrid"`.
+  If the index/key is absent or stale, retrieval degrades to keyword/FTS
+  automatically — search never breaks (covered by retrieval tests).
+- **Consolidation:** after `CONSOLIDATE_AFTER` chats (default 20), a
+  small Groq model (`openai/gpt-oss-20b`, key `GROQ_WHISPER_API_KEY`
+  fallback `GROQ_API_KEY`) distills episodic turns into `semantic_facts`.
+  Gate: diet/allergen/budget keys are dropped; explicit taste in
+  `users.profile` always wins and is never overwritten.

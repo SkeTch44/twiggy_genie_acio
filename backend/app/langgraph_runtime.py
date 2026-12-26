@@ -629,6 +629,18 @@ class GenieRuntime:
                          'text': (out.get('reply') or '')[:300]}])[-12:]
                 out['latency_ms'] = round(
                     (time.monotonic() - start) * 1000)
+                # LLM Ops: trace every run; consolidate episodic chats
+                # into semantic facts after N chats (small Groq model).
+                try:
+                    from . import harness
+                    harness.record_trace(service.store.engine, user_id, out)
+                    import asyncio as _aio
+                    _aio.get_running_loop().run_in_executor(
+                        None, harness.consolidate_if_needed,
+                        service.store.engine, user_id,
+                        list(session.get('recent_turns', [])))
+                except Exception:
+                    pass
                 if chat_id:
                     try:
                         existing = next(

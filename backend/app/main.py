@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
-from . import service, auth, langgraph_runtime
+from . import service, auth, langgraph_runtime, harness
 from .profiles import Profile
 from typing import Literal
 from pathlib import Path
@@ -500,7 +500,9 @@ def metrics():
     return {'restaurants': len(service.store.restaurants),
             'dishes': len(service.store.dishes),
             'model': __import__('os').environ.get('GENIE_MODEL', 'gemini-3.5-flash-lite'),
-            'tools': 7, 'guardrails': ['allergen', 'diet', 'budget', 'closed', 'confirmation']}
+            'tools': 7, 'guardrails': ['allergen', 'diet', 'budget', 'closed', 'confirmation'],
+            'rag_mode': os.environ.get('RAG_MODE', 'keyword'),
+            'traces': harness.trace_summary(service.store.engine)}
 
 
 @app.post('/api/groups')
