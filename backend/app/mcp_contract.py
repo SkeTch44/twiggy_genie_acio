@@ -110,6 +110,7 @@ class Cart(TypedDict):
     items: list[CartLine]
     total: int
     total_calories_kcal: int
+    restaurant_name: NotRequired[str]
 
 
 class DeliveryAddress(TypedDict):

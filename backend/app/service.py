@@ -1478,7 +1478,7 @@ def _catalog(conn, ids, lock=False):
     return dishes, restaurants
 
 
-def _cart_lines(cart, dishes):
+def _cart_lines(cart, dishes, restaurants=None):
     lines = []
     for dish_id, qty in sorted(cart['items'].items()):
         d = dishes[dish_id]
@@ -1486,9 +1486,12 @@ def _cart_lines(cart, dishes):
         lines.append({'dish_id': dish_id, 'name': d['name'], 'qty': qty,
                       'unit_price': d['price'], 'line_total': d['price'] * qty,
                       'calories_kcal': kcal * qty})
-    return {'restaurant_id': cart['restaurant_id'], 'items': lines,
+    out = {'restaurant_id': cart['restaurant_id'], 'items': lines,
             'total': sum(line['line_total'] for line in lines),
             'total_calories_kcal': sum(line['calories_kcal'] for line in lines)}
+    if restaurants and cart['restaurant_id'] in restaurants:
+        out['restaurant_name'] = restaurants[cart['restaurant_id']]['name']
+    return out
 
 
 def _check_items(user, cart, dishes, restaurants):
@@ -1552,7 +1555,7 @@ def add_to_cart(user, dish_id, quantity=1, operation='add', replace_dish_id=None
         # it cannot add food or increase the total. Preview still revalidates.
         if error and operation != 'remove':
             return error
-        result = _cart_lines(cart, dishes)
+        result = _cart_lines(cart, dishes, restaurants)
         conn.execute(db.carts.update().where(db.carts.c.user_id == user['id']).values(items=items, restaurant_id=cart['restaurant_id'], version=cart['version'] + 1))
         conn.execute(delete(db.confirmations).where(db.confirmations.c.user_id == user['id']))
         return result
@@ -1561,8 +1564,8 @@ def add_to_cart(user, dish_id, quantity=1, operation='add', replace_dish_id=None
 def view_cart(user):
     with store.engine.connect() as conn:
         cart = conn.execute(select(db.carts).where(db.carts.c.user_id == user['id'])).mappings().one()
-        dishes, _ = _catalog(conn, cart['items'])
-        return _cart_lines(cart, dishes)
+        dishes, restaurants = _catalog(conn, cart['items'])
+        return _cart_lines(cart, dishes, restaurants)
 
 
 def _validate_cart(user, conn, cart):
@@ -1570,7 +1573,7 @@ def _validate_cart(user, conn, cart):
         return {}, {'error': 'empty_cart'}
     dishes, restaurants = _catalog(conn, cart['items'], lock=True)
     error = _check_items(user, cart, dishes, restaurants)
-    return ({}, error) if error else (_cart_lines(cart, dishes), None)
+    return ({}, error) if error else (_cart_lines(cart, dishes, restaurants), None)
 
 
 def _snapshot(result):

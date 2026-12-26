@@ -5,7 +5,7 @@ HTML = (Path(__file__).parents[1] / "genie-web/index.html").read_text()
 
 def test_skeletons_and_empty_states():
     for needle in ["showSkeleton('cards')", "showSkeleton('chat')", "skeletonRows(3)",
-                   "No orders yet", "No group yet", "Your plate is empty",
+                   "No orders yet", "No group yet", "Your cart is empty",
                    "Nothing matched that search", "@keyframes shimmer"]:
         assert needle in HTML
 
