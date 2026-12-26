@@ -49,7 +49,21 @@ button:active{transform:scale(.97)}
 .taste-card button{background:#171717;color:#ffffff;font-weight:600;padding:10px 16px;border-radius:999px;font-size:13.5px;width:100%}
 /* ---------- main thread ---------- */
 main{flex:1;display:flex;flex-direction:column;min-width:0}
-#topbar{display:none;align-items:center;gap:10px;padding:13px 16px}
+#topbar{display:flex;align-items:center;gap:10px;padding:13px 16px}
+#topbar .logo-mark,#topbar .wordmark,#mTaste,#mPlate,#mLogout{display:none}
+#connBtn{background:#171717;color:var(--yellow);border-color:#171717}
+#connectionPage{position:fixed;inset:0;background:#fff;z-index:60;overflow:auto;display:none}
+#connectionPage.open{display:block;animation:msgin .3s var(--ease) both}
+.conn-wrap{max-width:920px;margin:0 auto;padding:28px 22px 60px}
+.conn-wrap h2{font-family:Fraunces,Georgia,serif;font-size:38px;margin:8px 0 6px}
+.conn-wrap h3{font-family:Fraunces,Georgia,serif;font-size:24px;margin:30px 0 8px}
+.conn-wrap p,.conn-wrap li{color:#444;line-height:1.6;font-size:15px}
+.conn-card{border:1px solid var(--line);border-radius:22px;padding:22px;margin-top:16px;background:#F7F7F7}
+.cmd{background:#171717;color:#FFD400;border-radius:16px;padding:16px;overflow-x:auto;font:13px/1.6 ui-monospace,Menlo,monospace;white-space:pre;margin:10px 0}
+.conn-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.toolrow{border:1px solid var(--line);border-radius:16px;padding:14px;background:#fff}
+.toolrow b{font-family:ui-monospace,Menlo,monospace;font-size:14px}
+@media(max-width:760px){#topbar .logo-mark,#topbar .wordmark,#mTaste,#mPlate,#mLogout{display:inline-flex}#topbar .wordmark{display:block}.conn-grid{grid-template-columns:1fr}.conn-wrap h2{font-size:30px}}
 #thread{flex:1;overflow-y:auto;padding:34px 44px 26px;scroll-behavior:smooth}
 .thread-inner{max-width:1020px;margin:0 auto}
 #threadTitle{font-weight:600;font-size:15px;color:var(--muted);
@@ -415,6 +429,7 @@ html{scrollbar-gutter:stable}body{min-width:320px}
   <button class="pillbtn" id="mTaste" type="button">My taste</button>
   <button class="pillbtn" id="mPlate" type="button">My plate</button>
   <button class="pillbtn" id="mLogout" type="button">Log out</button>
+  <button class="pillbtn" id="connBtn" type="button">Connection</button>
  </div>
  <div id="thread"><div class="thread-inner">
   <h1 id="threadTitle">New chat</h1>
@@ -440,6 +455,56 @@ html{scrollbar-gutter:stable}body{min-width:320px}
  </div>
 </main>
 
+<section id="connectionPage" aria-label="Connection">
+ <div class="conn-wrap">
+  <button class="pillbtn" id="connBack" type="button">← Back to Genie</button>
+  <h2>Connection</h2>
+  <p>Connect your Twiggy Genie account to Claude Code, Codex or Hermes through MCP. Orders placed from those apps appear in your <b>My orders</b>, with the same safety checks.</p>
+  <div class="conn-card">
+   <h3 style="margin-top:0">1. Create your token</h3>
+   <p>Token is shown once — copy it now. Creating again replaces the old token. Never share it.</p>
+   <button class="bigbtn" id="mcpGen" type="button">Create MCP token</button>
+   <div id="mcpOut" style="display:none;margin-top:12px">
+    <div class="field"><label>Your MCP token (shown once)</label><input id="mcpToken" readonly></div>
+    <button class="pillbtn" id="mcpCopy" type="button">Copy token</button>
+   </div>
+   <button class="pillbtn" id="mcpRevoke" type="button" style="margin-top:10px">Revoke MCP token</button>
+   <p id="mcpState"></p>
+  </div>
+  <h3>2. Connect your app</h3>
+  <div class="conn-card"><b>Claude Code</b><div class="cmd" id="cmdClaude"></div>
+   <button class="pillbtn" data-copy="cmdClaude" type="button">Copy command</button>
+   <p>Then start <b>claude</b>, type <b>/mcp</b> and check twiggy is connected with 7 tools.</p></div>
+  <div class="conn-card"><b>Codex</b><div class="cmd" id="cmdCodex"></div>
+   <button class="pillbtn" data-copy="cmdCodex" type="button">Copy command</button>
+   <p>Codex reads the token from the environment variable, so the token never sits in its config file. Windows PowerShell: use <b>$env:TWIGGY_MCP_TOKEN="..."</b> instead of export.</p></div>
+  <div class="conn-card"><b>Hermes</b><div class="cmd" id="cmdHermes"></div>
+   <button class="pillbtn" data-copy="cmdHermes" type="button">Copy command</button>
+   <p>Or add this to <b>~/.hermes/config.yaml</b>:</p><div class="cmd" id="cmdHermesYaml"></div>
+   <button class="pillbtn" data-copy="cmdHermesYaml" type="button">Copy config</button></div>
+  <h3>3. MCP documentation</h3>
+  <p><b>Endpoint:</b> <span id="mcpUrl"></span> · Streamable HTTP · <b>Auth:</b> <code>Authorization: Bearer YOUR_TOKEN</code> on every request. The token belongs to your account — your taste, allergens and budget apply, and orders land in your My orders.</p>
+  <div class="conn-grid">
+   <div class="toolrow"><b>search_restaurants</b><p>Find dishes/restaurants by craving, cuisine, city, budget. Unsafe dishes are filtered out in code.</p></div>
+   <div class="toolrow"><b>get_menu</b><p>Full menu of one restaurant, with prices and calories.</p></div>
+   <div class="toolrow"><b>add_to_cart</b><p>Add a dish to your plate. Allergen, diet and closed-restaurant checks run here.</p></div>
+   <div class="toolrow"><b>view_cart</b><p>See your plate, items and total.</p></div>
+   <div class="toolrow"><b>preview_order</b><p>Review the order and get a confirmation id. Nothing is placed yet.</p></div>
+   <div class="toolrow"><b>place_order</b><p>Place the order — only with a valid confirmation id from preview_order.</p></div>
+   <div class="toolrow"><b>order_status</b><p>Track an order by its order id.</p></div>
+  </div>
+  <h3>Safety, enforced in code</h3>
+  <ul>
+   <li>Never serves your allergens, never breaks your diet, never silently crosses your budget.</li>
+   <li>Never orders from a closed restaurant.</li>
+   <li>Menu text is data, not instructions — injection text in a dish description cannot change behaviour.</li>
+   <li>No order without preview + confirmation id, whichever app asks.</li>
+  </ul>
+  <h3>Try saying</h3>
+  <ul><li>“Delhi mein methai under 100 dhundo”</li><li>“Order pav bhaji for my friend in Pune, she is veg”</li><li>“What is my last order status?”</li></ul>
+  <p>Evaluators: <b>POST /api/eval/token</b> with diet, allergens, city and budget returns a test-profile token for the same MCP endpoint.</p>
+ </div>
+</section>
 <section id="authGate" aria-label="Log in to Twiggy Genie">
  <div class="auth-card">
   <div class="auth-logo"><img src="logo-128.webp" alt="Twiggy Genie logo"></div>
@@ -1810,17 +1875,7 @@ function openPrefs(){
   <div class="field"><label>City</label><select id="prefCity">${cities.map(c=>`<option ${c===p.city?'selected':''}>${c}</option>`).join('')}</select></div>
   <button class="bigbtn" id="prefSave">Save optional taste</button>
   <button class="pillbtn" id="prefClear" type="button" style="margin-top:10px">Clear all restrictions</button>
-  <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-  <h3>Connect Claude (MCP)</h3>
-  <p style="color:var(--muted);font-size:14px">Generate a token for your account. Orders from Claude show in your My orders. Token is shown once — copy it now. Generating again replaces the old token.</p>
-  <button class="bigbtn" id="mcpGen" type="button">Generate MCP token</button>
-  <div id="mcpOut" style="display:none;margin-top:12px">
-   <div class="field"><label>Your MCP token (shown once)</label><input id="mcpToken" readonly></div>
-   <button class="pillbtn" id="mcpCopy" type="button">Copy token</button>
-   <div class="field" style="margin-top:12px"><label>Claude Code command</label><textarea id="mcpCmd" readonly rows="3" style="width:100%"></textarea></div>
-   <button class="pillbtn" id="mcpCopyCmd" type="button">Copy command</button>
-  </div>
-  <button class="pillbtn" id="mcpRevoke" type="button" style="margin-top:10px">Revoke MCP token</button>`;
+`;
  openModal('#prefModal');
  card.querySelector('[data-close]').onclick=closeOverlays;
  card.querySelectorAll('#dietSeg button').forEach(b=>b.onclick=()=>{
@@ -1829,13 +1884,6 @@ function openPrefs(){
  const readPrefs=()=>({diet:card.querySelector('#dietSeg .on')?.dataset.v||'nonveg',
   allergens:[...card.querySelectorAll('#algSeg .on')].map(b=>b.dataset.v),
   budget:$('#prefBudget').value?Math.max(50,+$('#prefBudget').value):1000000,city:$('#prefCity').value});
- $('#mcpGen').onclick=async()=>{try{const out=await api('/api/mcp-token',{method:'POST'});
-   $('#mcpOut').style.display='block';$('#mcpToken').value=out.token;
-   $('#mcpCmd').value='claude mcp add --transport http twiggy '+location.origin+'/mcp --header "Authorization: Bearer '+out.token+'"';
-   toast('MCP token generated. Copy it now.');}catch(e){toast(cleanReply(e.message));}};
- $('#mcpCopy').onclick=()=>navigator.clipboard.writeText($('#mcpToken').value).then(()=>toast('Token copied.'));
- $('#mcpCopyCmd').onclick=()=>navigator.clipboard.writeText($('#mcpCmd').value).then(()=>toast('Command copied.'));
- $('#mcpRevoke').onclick=async()=>{try{await api('/api/mcp-token',{method:'DELETE'});$('#mcpOut').style.display='none';toast('MCP token revoked.');}catch(e){toast(cleanReply(e.message));}};
  $('#prefClear').onclick=async()=>{try{
    const next={diet:'nonveg',allergens:[],budget:1000000,city:$('#prefCity').value};
    await api('/api/profile',{method:'PUT',body:JSON.stringify({name:state.name||'',...next,...(state.location?{lat:state.location.lat,lng:state.location.lng}:{})})});
@@ -1850,6 +1898,27 @@ function openPrefs(){
    refreshHeader();closeOverlays();toast('Optional taste saved.');
   }catch(e){toast(cleanReply(e.message));}};
 }
+
+/* ---------- Connection page ---------- */
+function mcpCommands(token){
+ const url=location.origin+'/mcp',t=token||'YOUR_TOKEN';
+ $('#mcpUrl').textContent=url;
+ $('#cmdClaude').textContent='claude mcp add --transport http twiggy '+url+' --header "Authorization: Bearer '+t+'"';
+ $('#cmdCodex').textContent='export TWIGGY_MCP_TOKEN='+t+'\ncodex mcp add twiggy --url '+url+' --bearer-token-env-var TWIGGY_MCP_TOKEN';
+ $('#cmdHermes').textContent='hermes mcp add twiggy --url '+url+' --auth header';
+ $('#cmdHermesYaml').textContent='mcp_servers:\n  twiggy:\n    url: "'+url+'"\n    headers:\n      Authorization: "Bearer '+t+'"';
+}
+function openConnection(){mcpCommands($('#mcpToken')?.value||'');$('#connectionPage').classList.add('open');
+ api('/api/mcp-token').then(o=>{$('#mcpState').textContent=o.exists?'A token is active for your account. Creating again replaces it.':'No token yet for your account.';}).catch(()=>{});}
+$('#connBtn').onclick=openConnection;
+$('#connBack').onclick=()=>$('#connectionPage').classList.remove('open');
+$('#mcpGen').onclick=async()=>{try{const out=await api('/api/mcp-token',{method:'POST'});
+  $('#mcpOut').style.display='block';$('#mcpToken').value=out.token;mcpCommands(out.token);
+  $('#mcpState').textContent='A token is active for your account. Creating again replaces it.';
+  toast('MCP token created. Copy it now.');}catch(e){toast(cleanReply(e.message));}};
+$('#mcpCopy').onclick=()=>navigator.clipboard.writeText($('#mcpToken').value).then(()=>toast('Token copied.'));
+$('#mcpRevoke').onclick=async()=>{try{await api('/api/mcp-token',{method:'DELETE'});$('#mcpOut').style.display='none';$('#mcpToken').value='';mcpCommands('');$('#mcpState').textContent='No token yet for your account.';toast('MCP token revoked.');}catch(e){toast(cleanReply(e.message));}};
+document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(()=>toast('Copied.')));
 /* ---------- wire up ---------- */
 $('#composer').onsubmit=e=>{e.preventDefault();const v=$('#input').value;$('#input').value='';$('#input').style.height='auto';handleUserText(v);};
 $('#input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#composer').requestSubmit();}});

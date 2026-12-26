@@ -20,5 +20,14 @@ def test_mcp_token_flow():
     assert service.store.user_for_token(tok)  # session untouched
 def test_ui_has_token_option():
     s=pathlib.Path('genie-web/index.html').read_text()
-    for x in ['Generate MCP token','Copy token','Copy command','Revoke MCP token','claude mcp add','shown once']:
+    for x in ['Create MCP token','Copy token','Copy command','Revoke MCP token','claude mcp add','shown once']:
         assert x in s
+def test_connection_page():
+    s=pathlib.Path('genie-web/index.html').read_text()
+    for x in ['id="connBtn"','>Connection</button>','id="connectionPage"','Create MCP token',
+              'claude mcp add','codex mcp add','--bearer-token-env-var','hermes mcp add',
+              'mcp_servers:','MCP documentation','search_restaurants','get_menu','add_to_cart',
+              'view_cart','preview_order','place_order','order_status','Safety, enforced in code',
+              '/api/eval/token','Copy command']:
+        assert x in s, x
+    assert 'Connect Claude (MCP)' not in s  # moved out of My taste
