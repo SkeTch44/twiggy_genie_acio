@@ -401,7 +401,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
     <div id="passHint" style="color:var(--muted);font-size:12.5px;margin-top:6px" hidden>At least 10 characters.</div></div>
    <button class="bigbtn" id="authSubmit" type="submit">Log in</button>
   </form>
-  <p class="auth-note">Restrictions are optional and can be stated per order in chat.</p>
+  <p class="auth-note">Restrictions are optional.</p>
  </div>
 </section>
 <div class="scrim" id="scrim"></div>
@@ -976,7 +976,7 @@ function renderAddressReview(review){
    Phone: ${esc(a.phone)}</div>
   ${review.confirmed
    ?'<div class="budgetline">✓ Address sahi hai — confirmed by you. Payment is unlocked in your order review.</div>'
-   :`<p class="muted" style="margin-top:12px">Check it carefully. The order cannot be placed until you confirm this exact address. Wrong? Just type the correction in chat.</p>
+   :`<p class="muted" style="margin-top:12px">Check it carefully. The order cannot be placed until you confirm this exact address.</p>
      <button class="bigbtn" data-addr-confirm type="button" style="margin-top:8px">✓ Address sahi hai</button>`}
  </div>`);
  const btn=el.querySelector('[data-addr-confirm]');
@@ -1136,9 +1136,8 @@ function showReview(p){
   <div class="budgetline">${noBudget?`No budget limit set — total is ${money(p.total)}.`:(inside?`Inside your ${money(budget)} budget, with ${money(budget-p.total)} to spare.`:`That is ${money(p.total-budget)} over your ${money(budget)} budget — Genie will ask before going ahead.`)}</div>
   <div class="addrbox">
    <h4>Where should we deliver?</h4>
-   <div class="muted">Just type the address in chat — for yourself or someone else. Example: “deliver to Rohan, 22/413 Sarita Vihar, Delhi 110076, phone 98…” Genie will show it back, and you confirm it before ordering. No form filling needed.</div>
    <div class="addrlist" data-addrlist><div class="muted">Loading your saved addresses…</div></div>
-   <button class="pillbtn" data-addr-toggle type="button" style="margin-top:12px">Or fill a form instead</button>
+   <button class="pillbtn" data-addr-toggle type="button" style="margin-top:12px">Add Address</button>
    <form class="addrform" data-addrform hidden>
     <div class="field"><label>This order is for</label><div class="seg" data-recipient>
      <button type="button" data-v="self" class="on">Myself</button>
@@ -1159,7 +1158,7 @@ function showReview(p){
    </form>
   </div>
   <div class="checklist">
-   <button class="check" data-check="address" type="button"><span class="box">✓</span><span data-addrcheck>Type your delivery address in chat, then confirm it here</span></button>
+   <button class="check" data-check="address" type="button"><span class="box">✓</span><span data-addrcheck>Add an address</span></button>
    <button class="check" data-check="items" type="button"><span class="box">✓</span>I checked the items and total</button>
    <button class="check" data-check="pay" type="button"><span class="box">✓</span>Payment chosen below</button>
   </div>
@@ -1181,7 +1180,7 @@ function showReview(p){
   el.querySelector('[data-addrcheck]').textContent=a
    ?(addressTicked?'✓ Address sahi hai — deliver to '+addressLine(a)
     :'Review this address, then tick: Address sahi hai — '+addressLine(a))
-   :'Type your delivery address in chat, then confirm it here';
+   :'Add an address';
   const etaLine=el.querySelector('[data-etaline]');
   if(etaLine){
    let dist=p.distance_km,eta=p.eta_min;
@@ -1200,7 +1199,7 @@ function showReview(p){
    `<button class="addropt ${a.id===state.selectedAddressId?'on':''}" type="button" data-addr="${esc(a.id)}">
      <span class="radio">✓</span><span><b>${a.recipient_type==='other'?'For someone else':'For me'} · ${esc(a.recipient_name)}</b>
      <span>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)} · ${esc(a.phone)}${a.lat!=null?' · location pinned':''}</span></span></button>`).join('')
-   :'<div class="muted">No saved address yet — type it in chat below, Genie will show it back for your review.</div>';
+   :'';
   box.querySelectorAll('[data-addr]').forEach(b=>b.onclick=()=>{
    state.selectedAddressId=b.dataset.addr;addressTicked=false;
    if(state.addressTickFor!==b.dataset.addr)state.addressTickFor=null;
@@ -1244,7 +1243,7 @@ function showReview(p){
  checks.items.onclick=()=>{checks.items.classList.toggle('done');gate();};
  checks.address.onclick=async()=>{
   const a=selected();
-  if(!a){toast('Type your delivery address in chat first.');return;}
+  if(!a){toast('Add an address first.');return;}
   try{
    const saved=await api('/api/addresses/'+encodeURIComponent(a.id)+'/confirm',{method:'POST'});
    state.addresses=[saved,...state.addresses.filter(x=>x.id!==saved.id)];
@@ -1254,7 +1253,7 @@ function showReview(p){
  window.addEventListener('twiggy-address-confirmed',e=>{
   if(e.detail?.id===state.selectedAddressId){addressTicked=true;
    loadAddresses().then(()=>{renderAddresses();gate();});}});
- const choosePay=fn=>()=>{if(!selected()){toast('Type your delivery address in chat first.');return;}
+ const choosePay=fn=>()=>{if(!selected()){toast('Add an address first.');return;}
   if(!addressTicked){toast('Review the address and tick Address sahi hai first.');return;}
   checks.pay.classList.add('done');
   el.querySelectorAll('.walkstep').forEach((w,i)=>w.classList.toggle('on',i===2));fn();};
@@ -1290,7 +1289,7 @@ function showQR(p,reviewEl){
 }
 async function placeOrder(method,reviewEl){
  if(!state.preview||state.busy)return;
- if(!state.selectedAddressId){toast('Type your delivery address in chat first.');return;}
+ if(!state.selectedAddressId){toast('Add an address first.');return;}
  if(state.addressTickFor!==state.selectedAddressId){
   toast('Review the address and tick Address sahi hai first.');return;}
  state.busy=true;
@@ -1417,7 +1416,7 @@ function openPrefs(){
  const allergens=['peanut','dairy','gluten','soy','tree nut','egg','shellfish'];
  const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune'];
  card.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
-  <h3>Optional taste</h3><p style="color:var(--muted);font-size:14px">Only if you want it saved. You can also state restrictions per order in chat.</p>
+  <h3>Optional taste</h3><p style="color:var(--muted);font-size:14px">Only if you want it saved.</p>
   <div class="field"><label>I eat</label><div class="seg" id="dietSeg">
    ${diets.map(([v,l])=>`<button type="button" data-v="${v}" class="${p.diet===v?'on':''}">${l}</button>`).join('')}</div></div>
   <div class="field"><label>Keep off my plate</label><div class="seg" id="algSeg">

@@ -427,8 +427,8 @@ _MISSING_ASK = {
                        'Delivery kis ke naam par hogi?'),
     'phone': ('What phone number should the delivery person call?',
               'Delivery wala kis number par call kare? Phone number bata dijiye.'),
-    'address_line': ('Please type the full delivery address in chat.',
-                     'Poora delivery address chat me likh dijiye.'),
+    'address_line': ('Please share the full delivery address.',
+                     'Poora delivery address bata dijiye.'),
     'city': ('Which city is this address in?',
              'Ye address kis city me hai?'),
 }
@@ -453,14 +453,11 @@ def _address_review_reply(address, hinglish=False, confirmed=False):
         head = ('Address mil gaya — please review kar lijiye:'
                 if hinglish else
                 'Got your address — please review it:')
-        tail = ('Sahi hai to neeche **Address sahi hai** tick kijiye, '
-                'ya chat me likhiye "address sahi hai". Galat hai to '
-                'chat me sahi address likh dijiye. Confirm kiye bina '
-                'order place nahi hoga.' if hinglish else
-                'If it is correct, tick **Address sahi hai** below or '
-                'type "address sahi hai" in chat. If anything is wrong, '
-                'just type the correction in chat. The order cannot be '
-                'placed until you confirm this address.')
+        tail = ('Sahi hai to neeche **Address sahi hai** tick kijiye. '
+                'Confirm kiye bina order place nahi hoga.' if hinglish else
+                'If it is correct, tick **Address sahi hai** below. '
+                'The order cannot be placed until you confirm this '
+                'address.')
     return head + '\n' + '\n'.join(lines) + '\n' + tail
 
 
@@ -597,10 +594,8 @@ class GenieRuntime:
                                 'address': confirmed, 'confirmed': True,
                                 'missing': []}})
                 return deterministic(
-                    'Pehle chat me delivery address likh dijiye, phir '
-                    'main review ke liye dikha dunga.' if hinglish else
-                    'Type the delivery address in chat first, and I will '
-                    'show it back for your review.')
+                    'Pehle delivery address bata dijiye.' if hinglish else
+                    'Please share a delivery address first.')
             if parsed_address:
                 if parsed_address['missing']:
                     # LLM fallback fills only what the parser missed;
@@ -640,9 +635,9 @@ class GenieRuntime:
                 if 'error' in saved:
                     session['pending_address_draft'] = parsed_address
                     return deterministic(
-                        saved['message'] + (' Chat me sahi karke likh '
-                                            'dijiye.' if hinglish else
-                                            ' Type the correction in chat.'),
+                        saved['message'] + (' Sahi karke bata dijiye.'
+                                            if hinglish else
+                                            ' Please share the correction.'),
                         extra={'address_review': {
                             'address': None, 'confirmed': False,
                             'missing': [], 'draft': parsed_address}})
@@ -895,8 +890,8 @@ class GenieRuntime:
                     service.store.address_for, user, address_id)
                 if not address:
                     return {'error': 'address_required',
-                            'message': 'Give a delivery address in chat '
-                                       'before placing the order.'}
+                            'message': 'Add a delivery address before '
+                                       'placing the order.'}
                 if not address.get('confirmed_at'):
                     return {'error': 'address_confirmation_required',
                             'message': 'Please review the delivery '

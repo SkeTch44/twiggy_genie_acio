@@ -860,8 +860,8 @@ def place_order(user, confirmation_id, address_id=None,
     address = store.address_for(user, address_id) if address_id else None
     if require_address and not address:
         return {'error': 'address_required',
-                'message': 'Give a delivery address in chat before '
-                           'placing the order.'}
+                'message': 'Add a delivery address before placing '
+                           'the order.'}
     if require_address and not address.get('confirmed_at'):
         # Human-in-the-loop: extracted/saved is not enough — the user
         # must review and confirm the exact address first.

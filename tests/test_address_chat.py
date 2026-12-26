@@ -191,8 +191,10 @@ def test_confirm_api_and_isolation():
 def test_ui_chat_first_address_and_confirm_tick():
     html = (Path(__file__).resolve().parents[1] / 'genie-web'
             / 'index.html').read_text()
-    assert 'Just type the address in chat' in html
-    assert 'Or fill a form instead' in html
+    assert 'Add Address' in html
+    assert 'type it in chat' not in html.lower()
+    assert 'type the address in chat' not in html.lower()
+    assert 'type your delivery address in chat' not in html.lower()
     assert 'Address sahi hai' in html
     assert 'renderAddressReview' in html
     assert 'isAddressText' in html
