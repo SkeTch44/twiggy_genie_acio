@@ -24,3 +24,11 @@ services:
         sync: false
       - key: RAG_MODE
         value: keyword
+      # Optional LangSmith tracing (Tracing Only key). Without it the
+      # app falls back to its own SQL run traces; nothing breaks.
+      - key: LANGSMITH_API_KEY
+        sync: false
+      - key: LANGSMITH_TRACING
+        value: "true"
+      - key: LANGSMITH_PROJECT
+        value: twiggy-genie

@@ -9,3 +9,7 @@ google-genai>=1.0,<4
 langchain-mcp-adapters>=0.3,<1
 # Groq fallback, used only when Gemini rate-limits and GROQ_API_KEY is set.
 langchain-groq>=1.0,<2
+# OpenTelemetry spans per run (API only; no-op without an SDK/exporter).
+opentelemetry-api>=1.27,<2
+# LangSmith tracing client (LangGraph auto-traces when env key is set).
+langsmith>=0.3,<1

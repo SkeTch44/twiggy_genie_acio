@@ -219,3 +219,14 @@ flowchart TD
   fallback `GROQ_API_KEY`) distills episodic turns into `semantic_facts`.
   Gate: diet/allergen/budget keys are dropped; explicit taste in
   `users.profile` always wins and is never overwritten.
+
+## LLM Ops loop (harness)
+Trace: SQL `run_traces` per run + optional LangSmith (`LANGSMITH_API_KEY`
+Tracing Only key; no key = own SQL only, `/health.langsmith_configured`)
++ OpenTelemetry span per run (API only, no-op without SDK/exporter).
+Eval: deterministic guardrails primary, LLM-as-judge quality scores
+(`evals/llm_judge.py`). Prompt improvement: `evals/prompt_improve.py`
+offline — failures -> small-LLM proposal -> re-eval -> accept only if
+0 violations and judge avg improves; safety wording locked; accepted
+versions in `evals/prompt_versions.json`, rollback supported, human
+merges. Live prompt never auto-changes.

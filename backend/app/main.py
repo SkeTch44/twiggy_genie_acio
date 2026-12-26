@@ -36,6 +36,7 @@ async def _lifespan(app):
             yield
     except RuntimeError:
         yield
+harness.configure_langsmith()
 app = FastAPI(title="Twiggy Genie", lifespan=_lifespan)
 
 
@@ -107,7 +108,8 @@ def health():
                 or os.environ.get('GEMINI_API_KEY', '').strip()),
             "voice_configured": bool(
                 os.environ.get('GROQ_WHISPER_API_KEY', '').strip()
-                or os.environ.get('GROQ_API_KEY', '').strip())}
+                or os.environ.get('GROQ_API_KEY', '').strip()),
+            "langsmith_configured": harness.langsmith_configured()}
 
 
 @app.post("/api/eval/token")

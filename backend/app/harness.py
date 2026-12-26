@@ -24,6 +24,52 @@ from sqlalchemy import func, insert, select, update
 from . import db
 
 log = logging.getLogger(__name__)
+
+
+def langsmith_configured(env=None):
+    env = os.environ if env is None else env
+    return bool((env.get('LANGSMITH_API_KEY') or '').strip()
+                and (env.get('LANGSMITH_TRACING') or 'true').strip().lower()
+                in ('true', '1', 'yes'))
+
+
+def configure_langsmith(env=None):
+    """Enable LangSmith tracing only when a key exists.
+
+    LangChain/LangGraph auto-trace when LANGSMITH_TRACING=true and
+    LANGSMITH_API_KEY are set. Without a key we force tracing off so
+    the app never errors or leaks; own SQL run_traces always record.
+    Returns True when LangSmith tracing is active.
+    """
+    env = os.environ if env is None else env
+    if (env.get('LANGSMITH_API_KEY') or '').strip():
+        env.setdefault('LANGSMITH_TRACING', 'true')
+        env.setdefault('LANGSMITH_PROJECT', 'twiggy-genie')
+        # Legacy names some LangChain versions read.
+        env.setdefault('LANGCHAIN_TRACING_V2', env['LANGSMITH_TRACING'])
+        env.setdefault('LANGCHAIN_API_KEY', env['LANGSMITH_API_KEY'])
+        env.setdefault('LANGCHAIN_PROJECT', env['LANGSMITH_PROJECT'])
+    else:
+        env['LANGSMITH_TRACING'] = 'false'
+        env['LANGCHAIN_TRACING_V2'] = 'false'
+    return langsmith_configured(env)
+
+
+def _otel_span(out, guardrail):
+    """One OpenTelemetry span per run (no PII). No-op without SDK."""
+    try:
+        from opentelemetry import trace as otel_trace
+        tracer = otel_trace.get_tracer('twiggy-genie')
+        with tracer.start_as_current_span('genie.run') as span:
+            span.set_attribute('intent_source',
+                               str(out.get('intent_source') or 'deterministic'))
+            span.set_attribute('provider',
+                               str(out.get('model_provider') or 'deterministic'))
+            span.set_attribute('latency_ms', int(out.get('latency_ms') or 0))
+            span.set_attribute('guardrail', guardrail)
+    except Exception:
+        pass
+
 SMALL_MODEL = os.getenv('CONSOLIDATE_MODEL', 'openai/gpt-oss-20b')
 _FORBIDDEN_FACT_KEYS = {'diet', 'allergens', 'allergy', 'veg', 'budget'}
 
@@ -39,6 +85,7 @@ def record_trace(engine, user_id, out):
         guardrail = 'blocked' if blocked else 'ok'
         if out.get('error'):
             guardrail = 'error'
+        _otel_span(out, guardrail)
         with engine.begin() as conn:
             conn.execute(insert(db.run_traces).values(
                 id=uuid.uuid4().hex, user_id=user_id,

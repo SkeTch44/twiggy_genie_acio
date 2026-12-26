@@ -35,3 +35,28 @@ def test_consolidation_no_key_safe(monkeypatch):
     monkeypatch.delenv('GROQ_API_KEY',raising=False)
     u=_user()
     assert harness.consolidate_if_needed(store.engine,u['id'],[{'role':'user','text':'hi'}]) is None
+
+def test_langsmith_no_key_fallback():
+    env={}
+    assert harness.configure_langsmith(env) is False
+    assert env['LANGSMITH_TRACING']=='false'
+    assert harness.langsmith_configured(env) is False
+
+def test_langsmith_with_key_enables():
+    env={'LANGSMITH_API_KEY':'lsv2_tr_test'}
+    assert harness.configure_langsmith(env) is True
+    assert env['LANGSMITH_TRACING']=='true'
+    assert env['LANGSMITH_PROJECT']=='twiggy-genie'
+    assert env['LANGCHAIN_TRACING_V2']=='true'
+
+def test_langsmith_explicit_off_respected():
+    env={'LANGSMITH_API_KEY':'k','LANGSMITH_TRACING':'false'}
+    assert harness.configure_langsmith(env) is False
+
+def test_health_langsmith_flag(monkeypatch):
+    monkeypatch.delenv('LANGSMITH_API_KEY',raising=False)
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+    with TestClient(app) as c:
+        h=c.get('/health').json()
+    assert h['langsmith_configured'] is False and h['ok'] is True
