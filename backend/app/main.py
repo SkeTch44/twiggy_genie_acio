@@ -166,7 +166,13 @@ def update_profile(body: Profile, authorization: str | None = Header(None)):
 
 @app.get('/api/profile')
 def profile(authorization: str | None = Header(None)):
-    return _auth(authorization)
+    # Saved taste, not the per-order override: ordering nonveg for a
+    # friend must not rewrite a veg user's profile.
+    user = dict(_auth(authorization))
+    if '_saved_diet' in user:
+        user['diet'] = user['_saved_diet']
+        user['allergens'] = user['_saved_allergens']
+    return user
 
 
 class RestrictionsIn(BaseModel):

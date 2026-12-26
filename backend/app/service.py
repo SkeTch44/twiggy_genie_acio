@@ -763,6 +763,8 @@ class Store:
         # Per-order restrictions stated in chat override the optional
         # saved taste until the order is placed or the chat is deleted.
         restrictions = profile.get('_order_restrictions') or {}
+        profile['_saved_diet'] = profile.get('diet')
+        profile['_saved_allergens'] = list(profile.get('allergens') or [])
         if restrictions:
             if restrictions.get('diet'):
                 profile['diet'] = restrictions['diet']
@@ -783,6 +785,32 @@ class Store:
             conn.execute(db.users.update().where(
                 db.users.c.id == user['id']).values(profile=profile))
         return restrictions or {}
+
+    def profile_by_id(self, user_id):
+        with self.engine.connect() as conn:
+            row = conn.execute(select(db.users.c.profile).where(
+                db.users.c.id == user_id)).mappings().one_or_none()
+        if not row:
+            return None
+        profile = {**row['profile'], 'id': user_id}
+        restrictions = profile.get('_order_restrictions') or {}
+        if restrictions.get('diet'):
+            profile['diet'] = restrictions['diet']
+        if restrictions.get('allergens') is not None and restrictions:
+            profile['allergens'] = restrictions['allergens']
+        return profile
+
+    def set_group_owners(self, user, owners):
+        with self.engine.begin() as conn:
+            row = conn.execute(select(db.users.c.profile).where(
+                db.users.c.id == user['id'])).mappings().one()
+            profile = dict(row['profile'])
+            if owners:
+                profile['_group_owners'] = owners
+            else:
+                profile.pop('_group_owners', None)
+            conn.execute(db.users.update().where(
+                db.users.c.id == user['id']).values(profile=profile))
 
     # ---------- deletable chat history ----------
     def list_chats(self, user):
@@ -1333,9 +1361,15 @@ def _check_items(user, cart, dishes, restaurants):
                             + ' and '.join(names) + '). One order comes '
                             'from one place, so pick one place for this '
                             'order, or place separate orders.')}
+    owners = user.get('_group_owners') or {}
     for i in items:
         d = dishes[i]
-        ok, reason = guardrails.check_dish_for_user(user, restaurants[d['restaurant_id']], d)
+        # Group items keep their adder's guardrails: a veg host can
+        # check out a guest's egg dish, never their own allergen.
+        checker = user
+        if owners.get(i) and owners[i] != user['id']:
+            checker = store.profile_by_id(owners[i]) or user
+        ok, reason = guardrails.check_dish_for_user(checker, restaurants[d['restaurant_id']], d)
         if not ok:
             return {'error': 'guardrail_blocked', 'message': reason}
     ok, reason = guardrails.check_budget(user, _cart_lines(cart, dishes)['total'])
@@ -1343,6 +1377,7 @@ def _check_items(user, cart, dishes, restaurants):
 
 
 def add_to_cart(user, dish_id, quantity=1, operation='add', replace_dish_id=None):
+    store.set_group_owners(user, {})
     if operation not in ('add', 'set_quantity', 'remove', 'replace'):
         return {'error': 'invalid_operation'}
     if type(quantity) is not int or not 1 <= quantity <= guardrails.MAX_QTY_PER_DISH:
@@ -1459,6 +1494,7 @@ def place_order(user, confirmation_id, address_id=None,
         response.pop('items', None)  # place_order contract has no items
     # Per-order taste ends with the order it was stated for.
     store.set_order_restrictions(user, {})
+    store.set_group_owners(user, {})
     return response
 
 
@@ -1647,7 +1683,10 @@ def checkout_group(user, code):
         merged = {}
         for item in view['items']:
             merged[item['dish_id']] = merged.get(item['dish_id'], 0) + item['qty']
-    # Reuse the normal cart path so every guardrail runs again for the host.
+    owners = {item['dish_id']: item['added_by']
+              for item in view['items']}
+    user = {**user, '_group_owners': owners}
+    # Reuse the normal cart path; each item re-checked for its adder.
     with store.transaction(user) as (conn, cart):
         dishes, restaurants = _catalog(conn, merged, lock=True)
         new_cart = {'restaurant_id': view['restaurant_id'], 'items': merged}
@@ -1661,4 +1700,5 @@ def checkout_group(user, code):
     with store.engine.begin() as conn:
         conn.execute(db.group_orders.update().where(
             db.group_orders.c.code == code).values(status='checked_out'))
+    store.set_group_owners(user, owners)
     return result

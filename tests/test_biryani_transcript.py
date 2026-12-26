@@ -72,3 +72,42 @@ def test_ui_mirror_strings():
     assert 'birya+nni' in html
     assert 'const k=base;' in html  # dedupe by base dish always
     assert "nothing below" in html
+
+
+def _user(email, name, diet, allergens):
+    token = auth.signup(service.store, email, 'test-password-123',
+                        Profile(name=name, diet=diet,
+                                allergens=allergens).model_dump())
+    return token, service.store.user_for_token(token)
+
+
+def test_group_checkout_per_member_guardrails():
+    _, host = _user('group-host@example.com', 'Host', 'veg', ['peanut'])
+    _, guest = _user('group-guest@example.com', 'Guest', 'nonveg', [])
+    code = service.create_group(host)['code']
+    # Host peanut dish blocked by host's own allergy.
+    blocked = service.add_to_group(host, code, 'D2754')
+    assert blocked.get('error') == 'guardrail_blocked', blocked
+    assert 'items' in service.add_to_group(host, code, 'D2752')
+    assert 'items' in service.add_to_group(guest, code, 'D2751')
+    view = service.view_group(host, code)
+    assert view['total'] == 302 and len(view['items']) == 2
+    checkout = service.checkout_group(
+        service.store.user_for_token(
+            auth.login(service.store, 'group-host@example.com',
+                       'test-password-123')), code)
+    assert checkout.get('total') == 302, checkout
+    host_now = service.store.profile_by_id(host['id'])
+    preview = service.preview_order(host_now)
+    assert preview.get('confirmation_id'), preview
+    assert preview['total'] == 302
+
+
+def test_someone_else_taste_does_not_rewrite_saved():
+    token, user = _user('veg-user@example.com', 'Veg', 'veg', [])
+    parsed = service.parse_order_restrictions(
+        'ordering for someone else, nonveg, biryani')
+    service.store.set_order_restrictions(user, parsed)
+    effective = service.store.user_for_token(token)
+    assert effective['diet'] == 'nonveg'  # this order only
+    assert effective['_saved_diet'] == 'veg'  # saved taste intact
