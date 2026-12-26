@@ -319,6 +319,63 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .locstatus{font-size:12.5px;color:var(--muted);padding:0 8px 8px;line-height:1.45}
 .account-line{font-size:12.5px;color:var(--muted);padding:2px 8px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+
+/* ---------- polish: responsive, skeletons, empty, optimistic, no shift ---------- */
+html{scrollbar-gutter:stable}body{min-width:320px}
+#thread{scrollbar-gutter:stable;overscroll-behavior:contain}
+#threadTitle{min-height:20px}
+.msg{transition:opacity .25s var(--ease),transform .25s var(--ease)}
+.msg.pending{opacity:.62}.msg.failed{outline:2px solid #E5484D;opacity:1}
+.msg.failed::before{content:"Not sent — tap send again";display:block;font-size:11px;font-weight:700;color:#FFD400;margin-bottom:5px}
+.foodcard{height:clamp(320px,38vw,380px);min-height:0;contain:layout paint}
+.gallery .foodcard{height:340px;flex-basis:min(340px,82%)}
+.foodcard .art img{aspect-ratio:4/5;transition:transform .5s var(--ease),opacity .35s}
+.foodcard:hover .art img{transform:scale(1.035)}
+.foodcard .dishname{min-height:50px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.foodcard .from{min-height:34px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.orderbtn{min-width:104px;min-height:42px;transition:background .2s,transform .15s var(--ease),opacity .2s}
+.orderbtn.added{background:#171717;color:var(--yellow)}
+.orderbtn:disabled{opacity:.75;cursor:default}
+.navitem,.recent,.fchip,.cchip,.pillbtn,.payopt,.check,.addropt{transition:background .2s,border-color .2s,transform .15s var(--ease),box-shadow .2s}
+.fchip:hover,.pillbtn:hover{transform:translateY(-1px)}
+#composer{transition:border-color .2s,box-shadow .25s}
+#input{min-height:24px}
+.status{min-height:24px;margin-left:46px}
+.skel{position:relative;overflow:hidden;background:#ECECEC;color:transparent!important}
+.skel::after{content:"";position:absolute;inset:0;transform:translateX(-100%);
+ background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:shimmer 1.25s infinite}
+@keyframes shimmer{to{transform:translateX(100%)}}
+.skel-wrap{align-self:stretch;animation:msgin .3s var(--ease) both}
+.skel-cards{display:flex;gap:20px;overflow:hidden}
+.skel-card{flex:0 0 min(340px,82%);height:340px;border-radius:20px;padding:18px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;background:#F1F1F1}
+.skel-line{height:16px;border-radius:99px}.skel-line.w40{width:40%}.skel-line.w60{width:60%}.skel-line.w80{width:80%}
+.skel-chat{width:min(520px,86%);margin-left:46px;border-radius:20px;border-bottom-left-radius:6px;padding:16px;display:flex;flex-direction:column;gap:9px;background:#F7F7F7}
+.skel-row{height:74px;border-radius:16px;margin-top:12px}
+.empty-state{align-self:stretch;text-align:center;padding:34px 24px;border:1.5px dashed #D9D9D9;border-radius:20px;background:#FFFEF7;animation:cardin .35s var(--ease) both}
+.empty-state .empty-mark{width:52px;height:52px;margin:0 auto 12px;border-radius:50%;background:var(--yellow);display:grid;place-items:center;font-family:Fraunces,Georgia,serif;font-size:24px;font-weight:700}
+.empty-state h4{font-family:Fraunces,Georgia,serif;font-size:21px;margin:0 0 6px}
+.empty-state p{color:var(--muted);font-size:14px;line-height:1.55;margin:0 auto;max-width:420px}
+.drawer .empty-state{margin-top:18px;padding:28px 18px}
+.qty{min-width:86px;justify-content:space-between}
+.qty .qty-num{min-width:22px;text-align:center;font-weight:700}
+@media(max-width:1100px){#rail{width:232px;padding:22px 14px}#thread{padding:34px 28px 26px}#composerWrap{padding:12px 28px 20px}}
+@media(max-width:760px){
+ #topbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(10px)}
+ #thread{padding:18px 14px 16px}.thread-inner{max-width:100%}
+ .msg{max-width:84%;font-size:14.5px}.msg.user{margin-right:40px}.msg.genie,.status,.skel-chat{margin-left:40px}
+ .msg.user::after{right:-40px}.msg.genie::before{left:-40px}
+ .foodcard,.gallery .foodcard,.skel-card{height:330px;flex-basis:82%}
+ .skel-cards{gap:14px}.card{padding:20px 18px;border-radius:18px}.card h3{font-size:22px}
+ #composerWrap{padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
+ #composer{border-radius:20px;padding:12px 12px 8px 16px}.hint{display:none}
+ .drawer{width:min(400px,100vw);padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+ .modal{padding:10px}.modal-card{padding:22px 18px;max-height:92dvh}
+ .walksteps{overflow-x:auto}.walkstep{min-width:104px}
+ .lineitem{gap:10px}.totalrow .amt{font-size:26px}
+}
+@media(max-width:420px){#topbar .pillbtn{padding:7px 8px;font-size:11.5px}#topbar .wordmark{font-size:14px}
+ .foodcard,.gallery .foodcard,.skel-card{height:318px;flex-basis:86%}.msg{max-width:82%}}
+
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -543,7 +600,7 @@ function bannerHTML(d,idx=0){
  const veg=d.veg_type==='veg'?'Veg':d.veg_type==='eggetarian'?'Egg':'Non-veg';
  const a=state.profile.allergens||[];
  const img=imgFor(d);
- const art=img?`<img src="${img}" alt="${esc(d.name)}" loading="lazy">`
+ const art=img?`<img src="${img}" alt="${esc(d.name)}" loading="lazy" decoding="async" width="680" height="850">`
   :`<div class="plate" style="${artFor(d)};position:absolute;inset:0"><div class="disc"><div class="ring"></div>
     <div class="initial" style="color:${(CUISINE_ART[d.cuisine]||CUISINE_ART.default)[1]}">${esc((d.name||'F').trim()[0])}</div></div></div>`;
  return `<article class="foodcard" style="animation-delay:${idx*70}ms">
@@ -690,10 +747,21 @@ function addHTML(html){startChat();const d=document.createElement('div');d.inner
  const el=d.firstElementChild;$('#chat').appendChild(el);scrollEnd();return el;}
 function scrollEnd(){const t=$('#thread');requestAnimationFrame(()=>t.scrollTo({top:t.scrollHeight,behavior:'smooth'}));}
 let statusEl=null;
-function setStatus(t){startChat();if(!statusEl){statusEl=document.createElement('div');statusEl.className='status';
+function setStatus(t){startChat();skeletonEl?.remove();skeletonEl=null;if(!statusEl){statusEl=document.createElement('div');statusEl.className='status';
  statusEl.innerHTML='<span class="pulse"></span><span></span>';$('#chat').appendChild(statusEl);}
  statusEl.lastElementChild.textContent=t;scrollEnd();}
-function clearStatus(){statusEl?.remove();statusEl=null;}
+function clearStatus(){statusEl?.remove();statusEl=null;skeletonEl?.remove();skeletonEl=null;}
+let skeletonEl=null;
+function showSkeleton(kind='chat'){
+ clearStatus();startChat();
+ const line='<div class="skel skel-line w80"></div><div class="skel skel-line w60"></div>';
+ skeletonEl=document.createElement('div');skeletonEl.className='skel-wrap';skeletonEl.setAttribute('aria-label','Loading');
+ skeletonEl.innerHTML=kind==='cards'
+  ?`<div class="skel-cards">${('<div class="skel-card"><div class="skel skel-line w40"></div>'+line+'<div class="skel skel-line w40"></div></div>').repeat(3)}</div>`
+  :`<div class="skel-chat">${line}<div class="skel skel-line w40"></div></div>`;
+ $('#chat').appendChild(skeletonEl);scrollEnd();return skeletonEl;}
+function emptyState(title,body,mark='G'){return `<div class="empty-state"><div class="empty-mark">${esc(mark)}</div><h4>${esc(title)}</h4><p>${esc(body)}</p></div>`;}
+function skeletonRows(n=3){return '<div aria-label="Loading">'+'<div class="skel skel-row"></div>'.repeat(n)+'</div>';}
 const TOOL_WORDS={search_restaurants:'Looking for places near you…',get_menu:'Reading the menu…',
  add_to_cart:'Checking it is safe for you, then adding it…',view_cart:'Looking at your plate…',
  preview_order:'Adding it up for your review…',order_status:'Checking where your food is…'};
@@ -903,7 +971,7 @@ function renderSuggestionGallery(dishes,ask={}){
   wrap.querySelectorAll('.gal-dots i').forEach((d,j)=>d.classList.toggle('on',j===i));},{passive:true});
 }
 async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
- setStatus('Looking for places near you…');
+ showSkeleton('cards');
  // New category/intent overrides old cards immediately, even if this
  // search finds nothing (stale Schezwan card after a sweet request).
  state.lastSuggestions=[];state.lastIntent=ask.sweet?'sweet':ask.query||null;
@@ -974,6 +1042,7 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
   else addMsg('genie',ask.specific&&!ask.specific.available
    ?`${ask.specific.requested} is not on the menu here, and no closest option is safe/available for you right now.`
    :'Nothing fits that exactly near you right now. Try a little more budget, or tell me another dish.');
+  addHTML(emptyState('Nothing matched that search','Try a little more budget, another city, or tell me a different dish.','?'));
   return;}
  if(note)addMsg('genie',note);
  if(ask.specific&&!ask.specific.available){
@@ -1001,7 +1070,7 @@ async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
  renderSuggestionGallery(dishes,ask);
 }
 async function streamChat(message){
- await ensureToken();setStatus('Genie is thinking…');
+ await ensureToken();showSkeleton('chat');
  let r;
  try{r=await fetch('/api/genie/chat/stream',{method:'POST',
   headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},
@@ -1204,7 +1273,7 @@ async function handleUserText(text){
  if(!chat.title||chat.title==='New chat'||/^Chat ·/.test(chat.title))
   chat.title=chatTitleFrom(text);
  $('#threadTitle').textContent=chatLabel(chat);renderChats();
- addMsg('user',text);
+ const userEl=addMsg('user',text);userEl.classList.add('pending');
  const t=text.toLowerCase();
  try{
   state.busy=true;$('#send').disabled=true;
@@ -1276,8 +1345,8 @@ async function handleUserText(text){
   if(/\b(sweet|dessert|meetha|mithai|methai|tasty|protein|jain|light|calorie)\b/.test(t)){
    state.lastSuggestions=[];state.lastIntent=t;}
   await streamAndRender(text,ask);
- }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
- finally{state.busy=false;$('#send').disabled=false;
+ }catch(e){clearStatus();userEl.classList.add('failed');addMsg('genie',cleanReply(e.message));}
+ finally{userEl.classList.remove('pending');state.busy=false;$('#send').disabled=false;
   const current=state.chats.find(c=>c.id===state.currentChatId);
   if(current){current.messages=[...document.querySelectorAll('#chat .msg')].map(el=>({
    role:el.classList.contains('user')?'user':'assistant',text:el.innerText.trim()})).filter(m=>m.text);
@@ -1286,7 +1355,7 @@ async function handleUserText(text){
 /* ---------- ordering + payment ---------- */
 function bindOrderButtons(root){root.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{
  const d=[...showcase,...state.lastSuggestions].find(x=>x.id===b.dataset.order);
- if(d)orderDish(d);});}
+ if(d)orderDish(d,b);});}
 async function refreshCart(){await ensureToken();state.cart=await api('/api/cart');refreshHeader();return state.cart;}
 function adoptCartAsPlate(cart){
  // Agent added via chat tools in THIS chat: those items become the
@@ -1318,14 +1387,17 @@ async function reviewPlate(){
  await showReviewFromCart(state.plateItems[0]);
  return true;
 }
-async function orderDish(dish){
+async function orderDish(dish,btn=null){
  if(state.busy)return;state.busy=true;
+ const plateBefore=JSON.parse(JSON.stringify(state.plateItems));
+ const btnText=btn?.textContent;
+ if(btn){btn.disabled=true;btn.classList.add('added');btn.textContent='Added ✓';}
  try{
   await ensureToken();setStatus('Checking it is safe for you, then adding it…');
   if(state.group){
    const g=await api(`/api/groups/${state.group}/add?dish_id=${encodeURIComponent(dish.id)}&quantity=1`,{method:'POST'});
    clearStatus();
-   if(g.error){addMsg('genie',humanReason(g.message||'That dish cannot join this group order.'));return;}
+   if(g.error){state.plateItems=plateBefore;if(btn){btn.disabled=false;btn.classList.remove('added');btn.textContent=btnText;}addMsg('genie',humanReason(g.message||'That dish cannot join this group order.'));return;}
    addMsg('genie',`Added ${dish.name} to the group plate. Group total is now ${money(g.total)}.`);renderGroup(g);return;}
   // Personal order (the default): this chat's plate only.
   const platePlace=state.plateItems[0];
@@ -1349,7 +1421,7 @@ async function orderDish(dish){
   else state.plateItems.push({...dish,qty:1});
   clearStatus();
   await reviewPlate();
- }catch(e){clearStatus();addMsg('genie',cleanReply(e.message));}
+ }catch(e){clearStatus();state.plateItems=plateBefore;if(btn){btn.disabled=false;btn.classList.remove('added');btn.textContent=btnText;}addMsg('genie',cleanReply(e.message));}
  finally{state.busy=false;}
 }
 async function showReviewFromCart(dish=null){
@@ -1617,15 +1689,16 @@ async function renderDrawer(){
   ${cart.items.length?cart.items.map(i=>`<div class="lineitem"><div><div class="nm">${esc(i.name)}</div>
     <div class="dt">${money(i.unit_price)} each · ~${i.calories_kcal} kcal</div></div>
     <div style="text-align:right"><div>${money(i.line_total)}</div>
-    <span class="qty"><button data-dec="${esc(i.dish_id)}">−</button>${i.qty}<button data-inc="${esc(i.dish_id)}">+</button></span></div></div>`).join('')
+    <span class="qty"><button data-dec="${esc(i.dish_id)}" aria-label="Remove one">−</button><span class="qty-num">${i.qty}</span><button data-inc="${esc(i.dish_id)}" aria-label="Add one">+</button></span></div></div>`).join('')
    +`<div class="totalrow"><span>Total</span><span class="amt">${money(cart.total)}</span></div>
      <div class="budgetline">~${cart.total_calories_kcal} kcal · ${state.profile.budget>=1000000?'No budget limit set':(cart.total<=state.profile.budget?'Inside':'Over')+' your '+money(state.profile.budget)+' budget'}</div>
      <button class="bigbtn" id="reviewBtn">Review and order</button>`
-   :'<p style="color:var(--muted)">Nothing selected in this chat yet. Tell Genie what you are craving — an old plate from another chat is never carried over.</p>'}`;
+   :emptyState('Your plate is empty','Tell Genie what you are craving. An old plate from another chat is never carried over.','○')}`;
  d.querySelector('[data-close]').onclick=closeOverlays;
  d.querySelectorAll('[data-inc],[data-dec]').forEach(b=>b.onclick=async()=>{
   const id=b.dataset.inc||b.dataset.dec;const item=cart.items.find(i=>i.dish_id===id);
   const qty=item.qty+(b.dataset.inc?1:-1);
+  const num=b.parentElement.querySelector('.qty-num');if(num)num.textContent=Math.max(0,qty); // optimistic, re-render rolls back on error
   const out=qty<1?await api(`/api/cart/add?dish_id=${encodeURIComponent(id)}&operation=remove`,{method:'POST'})
    :await api(`/api/cart/add?dish_id=${encodeURIComponent(id)}&quantity=${qty}&operation=set_quantity`,{method:'POST'});
   if(out.error)toast(humanReason(out.message||'Could not change that.'));renderDrawer();});
@@ -1634,7 +1707,7 @@ async function renderDrawer(){
 }
 async function renderOrders(){
  const d=$('#drawer');
- d.innerHTML='<button class="closebtn" data-close aria-label="Close">✕</button><h3>My orders</h3><p style="color:var(--muted)">Loading…</p>';
+ d.innerHTML='<button class="closebtn" data-close aria-label="Close">✕</button><h3>My orders</h3>'+skeletonRows(3);
  d.querySelector('[data-close]').onclick=closeOverlays;
  let orders=[];try{orders=(await api('/api/orders')).orders||[];}catch(e){}
  const label={placed:'Order placed',preparing:'Being made',out_for_delivery:'On the way',delivered:'✓ Completed',cancelled:'Cancelled'};
@@ -1644,7 +1717,7 @@ async function renderOrders(){
      <div class="dt">${esc(o.order_id)}<br>${new Date(o.placed_at*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · <b>${label[o.status]||esc(o.status)}</b></div>
      ${o.status==='delivered'?`<button class="pillbtn" data-reorder="${i}" type="button" style="margin-top:8px">Reorder</button>`:''}</div>
      <div>${money(o.total)}</div></div>`).join('')
-  :'<p style="color:var(--muted)">No orders yet. Tell Genie what you are craving.</p>');
+  :emptyState('No orders yet','Tell Genie what you are craving and your first order will show up here.','○'));
  d.querySelector('[data-close]').onclick=closeOverlays;
  d.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{const o=orders[+b.dataset.order];
   closeOverlays();showTracking(o.order_id,o.total,null,o.items,o.delivery_address,o);});
@@ -1658,7 +1731,7 @@ function renderGroupPanel(){
   <h3>Order with friends</h3>
   <p style="color:var(--muted);font-size:14px">Share one link. Everyone adds their own food, each plate checked for their own allergies.</p>
   <div id="groupBox">${state.group?`<div class="groupbanner">Group order <b>${esc(state.group)}</b> is ON in this chat — dish cards say “Add to group”.<br><button class="pillbtn" id="leaveGroup" type="button" style="margin-top:10px">Leave group — order for myself</button></div>`
-   :'<button class="bigbtn green" id="groupBtn">Create group link</button>'}</div>
+   :emptyState('No group yet','Create a link, share it with friends, and everyone adds their own food.','+')+'<button class="bigbtn green" id="groupBtn">Create group link</button>'}</div>
   <p style="color:var(--muted);font-size:14px;margin-top:18px">Got a group link from a friend? Open it and you join that group in this chat.</p>`;
  d.querySelector('[data-close]').onclick=closeOverlays;
  const lg=d.querySelector('#leaveGroup');
