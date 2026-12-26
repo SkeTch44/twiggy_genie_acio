@@ -19,7 +19,7 @@ ORDER_STEPS = ["placed", "preparing", "out_for_delivery", "delivered"]
 DESSERT_BASES = frozenset({
     'Gulab Jamun', 'Rasmalai', 'Chocolate Brownie', 'Fruit Custard',
     'Peanut Chikki'})
-_SWEET_RE = re.compile(r'\b(sweet|dessert|meetha|mithaas|mithai)\b')
+_SWEET_RE = re.compile(r'\b(sweet|dessert|meetha|mithaas|mithai|methai|meethai)\b')
 
 
 def _is_sweet_query(query):
@@ -93,7 +93,9 @@ _DISH_MISSPELLINGS = {
     'piza': 'pizza', 'biriyani': 'biryani', 'dossa': 'dosa',
     'noodels': 'noodles', 'sandwitch': 'sandwich', 'burgar': 'burger'}
 _GENERIC_FOOD_WORDS = frozenset(
-    'sweet dessert meetha mithaas mithai tasty yummy popular best '
+    'sweet dessert meetha mithaas mithai methai meethai tasty yummy popular best '
+    'ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado '
+    'dikhao dikha dijiye chahiye khila khilao '
     'protein jain light healthy chinese spicy breakfast food khana '
     'something kuch accha nice veg vegetarian nonveg egg eggetarian '
     'calorie calories kcal low high more less under below within '
@@ -127,6 +129,10 @@ def dish_availability(message):
     flows own those), else a dict: available + canonical name, or
     unavailable + requested name and the closest category to show.
     """
+    if re.search(r'\b[1-9]\d{5}\b', message or ''):
+        return None  # pincode = address, never a dish
+    if re.search(r'\b\d{1,4}\s*/\s*\d{1,4}\b', message or ''):
+        return None  # house number = address, never a dish
     raw = _normalize_dish_text(message)
     if not raw or raw.split()[0] in ('what', 'who', 'how', 'why', 'when'):
         return None

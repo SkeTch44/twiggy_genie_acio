@@ -534,6 +534,19 @@ address review card. CI fix held.
 
 ---
 
+## 26. Methai, bare address in review, fake budget (26 Dec)
+
+"ujhe achi under 100 methai btaon" became a named dish answered with
+chaat: methai/mithai is now a sweet-category word and ujhe/achi/btaon
+are filler, so only desserts under ₹100 show. A bare address typed
+during review ("aali village sarita viahr new delhi 110076",
+"22/413 aali village sarita vihar") became a dish search: pincode or
+house-number + locality words are always an address draft, asking only
+for the missing phone. The no-cap budget default (₹10,00,000) now reads
+"No budget limit set" in review instead of a fake ten-lakh budget.
+
+---
+
 ## Known bottlenecks we accepted
 
 - **Latency:** improved 25 Dec (entry 17): 10-intent subset avg 10.1 s vs

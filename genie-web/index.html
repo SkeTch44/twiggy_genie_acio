@@ -455,7 +455,7 @@ function safeText(){
 function refreshHeader(){
  const diet={veg:'Vegetarian',jain:'Jain',eggetarian:'Eggetarian',nonveg:'No restrictions'}[state.profile.diet]||state.profile.diet;
  const a=state.profile.allergens||[];
- const budget=state.profile.budget>=1000000?'No budget cap':money(state.profile.budget)+' budget';
+ const budget=state.profile.budget>=1000000?'No budget limit set':money(state.profile.budget)+' budget';
  const order=state.orderRestrictions||{};
  $('#tasteLine').innerHTML=(order.allergens?.length||order.diet)
   ?'This order: '+esc([order.diet,order.allergens?.length?'no '+order.allergens.join(', '):''].filter(Boolean).join(' · '))
@@ -726,6 +726,8 @@ function specificAsk(text){
   .replace(/\bpanner\b|\bpaner\b/g,'paneer').replace(/\bpistachio\b/g,'pista')
   .replace(/\bpiza\b/g,'pizza').replace(/\bbiriyani\b/g,'biryani')
   .replace(/\s+/g,' ').trim();
+ if(/\b[1-9]\d{5}\b/.test(text))return null; // pincode = address
+ if(/\b\d{1,4}\s*\/\s*\d{1,4}\b/.test(text))return null; // house no = address
  if(!raw||/^(what|who|how|why|when|order|add|place|book|reorder)\b/.test(raw))return null;
  const intent=/\b(have|available|milega|milta|chahiye|want|wanna|eat|khana hai|hai kya|get me|give me)\b/.test(raw);
  let cand=raw
@@ -736,7 +738,7 @@ function specificAsk(text){
   .replace(/^(?:eat|have|get me|give me|show me|find me)\s+/,'')
   .replace(/\s+(?:available|hai kya|milega(?:\s+kya)?|milta hai|chahiye|khana hai|please|near me|nearby)$/,'')
   .trim();
- const generic=new Set('sweet dessert meetha mithaas mithai tasty yummy popular best protein jain light healthy chinese spicy breakfast food khana something kuch accha nice veg vegetarian nonveg egg eggetarian calorie calories kcal low high more less under below within budget rupees rs near nearby'.split(' '));
+ const generic=new Set('sweet dessert meetha mithaas mithai methai meethai ujhe mujhe merko mujko achi acchi acha btaon batao bataiye batado dikhao dikha dijiye chahiye khila khilao tasty yummy popular best protein jain light healthy chinese spicy breakfast food khana something kuch accha nice veg vegetarian nonveg egg eggetarian calorie calories kcal low high more less under below within budget rupees rs near nearby'.split(' '));
  const nonDish=new Set('order orders id track tracking cart address location restaurant resturant price cost payment delivery time status why where who when how what which cancel refund coupon offer discount compare these this that it first second third cheaper options option show menu list else hello hi hey thanks thank you ok okay yes no again repeat same previous last checkout preview review confirm'.split(' '));
  const tokens=cand.split(' ').filter(Boolean);
  if(!tokens.length||tokens.some(t=>nonDish.has(t)))return null;
@@ -754,7 +756,7 @@ function specificAsk(text){
  if(unknown.length&&!intent&&content.length===1
   &&!['pizza','burger','pasta','sandwich','sushi','momos','tacos','ramen','steak','salmon'].includes(content[0]))return null;
  const requested=cand.charAt(0).toUpperCase()+cand.slice(1);
- if(/\b(sweet|dessert|meetha|mithaas|mithai)\b/.test(cand)||tokens.includes('pista'))
+ if(/\b(sweet|dessert|meetha|mithaas|mithai|methai|meethai)\b/.test(cand)||tokens.includes('pista'))
   return {available:false,requested,closestQuery:'sweet',closestLabel:'closest sweets',
    preferred:['Rasmalai','Gulab Jamun','Fruit Custard','Chocolate Brownie','Peanut Chikki']};
  let best=null,bestScore=0;
@@ -772,7 +774,7 @@ function parseAsk(text){
  const known=['paneer butter masala','pav bhaji','chole bhature','dal makhani','veg thali','hakka noodles','aloo paratha','millet khichdi','paneer tikka salad','quinoa salad','biryani','paneer','dosa','salad','dal','chole','paratha','brownie','roll','thali','noodles','khichdi','chaat','idli','vada','manchurian','rasmalai','gulab jamun','pani puri','bhel puri','jeera rice'];
  const dish=known.find(k=>t.includes(k));
  const protein=/protein/.test(t),jain=/jain/.test(t);
- const sweet=/\b(sweet|dessert|meetha|mithaas|mithai)\b/.test(t);
+ const sweet=/\b(sweet|dessert|meetha|mithaas|mithai|methai|meethai)\b/.test(t);
  return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,specific,
   light:/light/.test(t),query:specific?(specific.available?specific.query:specific.closestQuery).toLowerCase()
    :dish||(sweet?'sweet':protein?'protein':jain?'jain':/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':'')};
@@ -945,6 +947,14 @@ async function answerOrderQuestion(text){
 function isAddressText(text){
  const t=text.toLowerCase();
  if(state.pendingAddressMissing?.length)return true;
+ // Bare address during review: "aali village sarita viahr new delhi
+ // 110076" is an address, never a dish search.
+ const place=/\b(village|gaon|vihar|viahr|vihra|viha|nagar|sector|road|street|gali|mohalla|colony|block|phase|extension|enclave|new delhi|delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune|kolkata|noida|gurgaon|gurugram)\b/.test(t);
+ const food=/\b(sweet|dessert|meetha|mithai|methai|paneer|biryani|dosa|pizza|tasty|protein|jain|khana|eat|restaurant|resturant)\b/.test(t);
+ if(/\b\d{1,4}\s*\/\s*\d{1,4}\b/.test(t)&&place)return true;
+ if(/\b[1-9]\d{5}\b/.test(t)&&(place||!food))return true;
+ if(place&&t.split(/\s+/).length>=4&&!food&&!/\b(where|kahan|kaha|kha|what|which|available|milega)\b/.test(t))return true;
+ if(state.preview&&place&&!food)return true;
  const addr='(?:address|adress|addres|adres|adrss|addrs|addr)';
  return new RegExp('\\b(deliver (it |this )?to|delivery '+addr+'|my '+addr+'|mera '+addr+'|'+addr+' hai|ye '+addr+'|yeh '+addr+'|is '+addr+'|'+addr+' pe|'+addr+' par|bhej do|bhejo|send it to|'+addr+' sahi hai|confirm '+addr+'|'+addr+' confirm|'+addr+' change|phone change|my number is|mera number|number hai)\\b').test(t)
   ||(/\b[6-9]\d{9}\b/.test(t.replace(/[\s-]/g,''))&&t.length>20
@@ -1012,10 +1022,10 @@ async function handleUserText(text){
   if(await answerOrderQuestion(text))return;
   const ask=parseAsk(text);
   if(ask.query||ask.budget||ask.kcal||ask.protein||ask.jain){await suggestFor(text);return;}
-  if(/\b(sweet|dessert|meetha|tasty|protein|jain|light|calorie)\b/.test(t)){
+  if(/\b(sweet|dessert|meetha|mithai|methai|tasty|protein|jain|light|calorie)\b/.test(t)){
    state.lastSuggestions=[];state.lastIntent=t;}
   const out=await streamChat(text);
-  if(out?.blocked_matches?.length&&/\b(sweet|dessert|meetha|mithai)\b/.test(t)){
+  if(out?.blocked_matches?.length&&/\b(sweet|dessert|meetha|mithai|methai)\b/.test(t)){
    state.blockedSweets=out.blocked_matches;state.lastSuggestions=[];}
   if(out?.reply)addMsg('genie',cleanReply(out.reply));
   if(out?.address_review)renderAddressReview(out.address_review);
@@ -1114,6 +1124,7 @@ async function loadAddresses(){
  return state.addresses;}
 function showReview(p){
  const budget=state.profile.budget;
+ const noBudget=!budget||budget>=1000000;
  const inside=p.total<=budget;
  const cities=['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune'];
  const el=addHTML(`<div class="card">
@@ -1122,7 +1133,7 @@ function showReview(p){
   ${p.items.map(i=>`<div class="lineitem"><div><div class="nm">${i.qty} × ${esc(i.name)}</div>
    <div class="dt">~${i.calories_kcal} kcal</div></div><div>${money(i.line_total)}</div></div>`).join('')}
   <div class="totalrow"><span>Total to pay</span><span class="amt">${money(p.total)}</span></div>
-  <div class="budgetline">${inside?`Inside your ${money(budget)} budget, with ${money(budget-p.total)} to spare.`:`That is ${money(p.total-budget)} over your ${money(budget)} budget — Genie will ask before going ahead.`}</div>
+  <div class="budgetline">${noBudget?`No budget limit set — total is ${money(p.total)}.`:(inside?`Inside your ${money(budget)} budget, with ${money(budget-p.total)} to spare.`:`That is ${money(p.total-budget)} over your ${money(budget)} budget — Genie will ask before going ahead.`)}</div>
   <div class="addrbox">
    <h4>Where should we deliver?</h4>
    <div class="muted">Just type the address in chat — for yourself or someone else. Example: “deliver to Rohan, 22/413 Sarita Vihar, Delhi 110076, phone 98…” Genie will show it back, and you confirm it before ordering. No form filling needed.</div>
@@ -1411,7 +1422,7 @@ function openPrefs(){
    ${diets.map(([v,l])=>`<button type="button" data-v="${v}" class="${p.diet===v?'on':''}">${l}</button>`).join('')}</div></div>
   <div class="field"><label>Keep off my plate</label><div class="seg" id="algSeg">
    ${allergens.map(a=>`<button type="button" data-v="${a}" class="${(p.allergens||[]).includes(a)?'on':''}">${a==='dairy'?'Dairy':a==='gluten'?'Gluten':a==='soy'?'Soy':a==='shellfish'?'Shellfish':a[0].toUpperCase()+a.slice(1)+'s'}</button>`).join('')}</div></div>
-  <div class="field"><label>Budget per order (₹, blank = no cap)</label><input id="prefBudget" type="number" min="50" step="50" value="${p.budget>=1000000?'':p.budget}"></div>
+  <div class="field"><label>Budget per order (₹, blank = no limit)</label><input id="prefBudget" type="number" min="50" step="50" value="${p.budget>=1000000?'':p.budget}"></div>
   <div class="field"><label>City</label><select id="prefCity">${cities.map(c=>`<option ${c===p.city?'selected':''}>${c}</option>`).join('')}</select></div>
   <button class="bigbtn" id="prefSave">Save optional taste</button>
   <button class="pillbtn" id="prefClear" type="button" style="margin-top:10px">Clear all restrictions</button>`;

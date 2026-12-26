@@ -67,11 +67,42 @@ _TRIGGER_SEGMENT = re.compile(
     r'^for\s+(me|myself|him|her|someone else)$', re.I)
 
 
+# Place words in a typed address, typos included ("sarita viahr").
+_PLACE = re.compile(
+    r'\b(village|gaon|vihar|viahr|vihra|viha|nagar|sector|road|street|gali|'
+    r'mohalla|colony|block|phase|extension|enclave|market|chowk|'
+    r'new delhi|delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|'
+    r'pune|kolkata|noida|gurgaon|gurugram)\b', re.I)
+_FOOD = re.compile(
+    r'\b(sweet|dessert|meetha|mithai|methai|paneer|biryani|dosa|pizza|'
+    r'tasty|protein|jain|khana|eat|order|restaurant|resturant)\b', re.I)
+
+
 def is_address_message(message=''):
     text = (message or '').strip()
     if _CONFIRM.search(text) or _EDIT.search(text):
         return True
     if _INTENT.search(text):
+        return True
+    # House number + locality is always an address:
+    # "22/413 aali village sarita vihar".
+    if re.search(r'\b\d{1,4}\s*/\s*\d{1,4}\b', text) \
+            and _PLACE.search(text):
+        return True
+    # Bare address typed during review: "aali village sarita viahr new
+    # delhi 110076" — a pincode with place words is an address even
+    # with no phone and no trigger phrase. Never a dish.
+    if _PINCODE.search(text) and _PLACE.search(text):
+        return True
+    if _PINCODE.search(text) and len(text.split()) >= 3 \
+            and not _FOOD.search(text):
+        return True
+    # Place + city without pincode, e.g. "aali village sarita vihar
+    # new delhi": address-shaped unless it also talks about food.
+    if _PLACE.search(text) and len(text.split()) >= 4 \
+            and not _FOOD.search(text) \
+            and not re.search(r'\b(where|kahan|kaha|kha|what|which|'
+                              r'available|milega)\b', text, re.I):
         return True
     # A bare address block: pincode plus a phone number reads as an
     # address even without a trigger phrase.
@@ -182,7 +213,8 @@ def parse_address(message, profile=None, draft=None):
     draft = draft or {}
     # Draft continuation: a lone phone number / short reply completes
     # the pending draft instead of starting a new intent.
-    if draft and not _INTENT.search(text):
+    if draft and not _INTENT.search(text) \
+            and not is_address_message(text):
         phone_match = _PHONE.search(text)
         if phone_match and len(re.sub(r'\D', '', text)) <= 13:
             merged = {**draft,
