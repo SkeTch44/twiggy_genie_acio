@@ -349,16 +349,8 @@ async def place_via_mcp(token, confirmation_id):
         return data
 
 
-_SWEET_WORDS = ('sweet', 'dessert', 'meetha', 'mithaas', 'mithai',
-                'methai', 'meethai', 'methaa', 'meethaa', 'mitha')
 _DESSERT_NAMES = ('gulab jamun', 'rasmalai', 'chocolate brownie',
                   'fruit custard', 'peanut chikki')
-
-
-def _is_sweet_category(message=''):
-    text = (message or '').casefold()
-    return (any(re.search(rf'\b{w}\b', text) for w in _SWEET_WORDS)
-            and not any(name in text for name in _DESSERT_NAMES))
 
 
 def _budget_from_message(message=''):
@@ -366,6 +358,76 @@ def _budget_from_message(message=''):
     match = (re.search(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*(\d{2,5})', text)
              or re.search(r'(\d{2,5})\s*(?:ke andar|ke ander|tak|rupees?)\b', text))
     return int(match.group(1)) if match else None
+
+
+_CATEGORIES = (
+    ('sweet', r'\b(sweet|dessert|m[ei]+th[ai]+s?)\b'),
+    ('spicy', r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b'),
+    ('south indian', r'\bsouth ?indian\b'),
+    ('north indian', r'\bnorth ?indian\b'),
+    ('chinese', r'\b(chinese|chainese|chines)\b'),
+    ('continental', r'\b(continental|contimental)\b'),
+    ('healthy', r'\b(healthy|helthy|sehatmand)\b'),
+    ('light', r'\b(light|lite|halka|halki)\b'),
+    ('breakfast', r'\b(breakfast|brekfast|nashta|naashta)\b'),
+    ('low calorie', r'\b(low[ -]?calorie|low[ -]?calori|kam calorie)\b'),
+    ('protein', r'\b(protein|protien)\b'),
+    ('jain', r'\bjain\b'),
+)
+_CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Chennai', 'Pune')
+
+
+def _category_of(message=''):
+    """Canonical category query in a message, or None. 'methai' -> 'sweet'."""
+    text = (message or '').casefold()
+    if any(name in text for name in _DESSERT_NAMES):
+        return None  # a named dessert is a dish, handled by availability
+    found = [name for name, pattern in _CATEGORIES
+             if re.search(pattern, text)]
+    return ' '.join(found) or None
+
+
+def _modifier_only(message=''):
+    """Follow-up modifier with no new dish/category: 'under 100',
+    'cheaper', 'veg only', 'no dairy', 'in Chennai', 'spicy wala'.
+    These merge into the previous ask instead of starting a new search.
+    Returns the modifier dict, or None when the message stands alone."""
+    text = (message or '').casefold().strip(' ?.!\n')
+    budget = _budget_from_message(text)
+    cheaper = bool(re.search(
+        r'\b(cheaper|cheap|sasta|sasti|kam price|less price|budget wala)\b',
+        text))
+    city = next((c for c in _CITIES if re.search(
+        rf'\b(?:in|at)\s+{c.casefold()}\b|'
+        rf'\b{c.casefold()}\s+(?:me|mein)\b', text)), None)
+    spicy_wala = bool(re.search(
+        r'\b(spicy|spiecy|teekha|masaledar)\s+(wala|wali)\b', text))
+    restriction = bool(re.search(
+        r'\b(veg|vegetarian|shakahari)\s+only\b|\bonly\s+veg\b|'
+        r'\b(no|without|bina)\s+(?:\w+\s+){0,2}'
+        r'(peanut|dairy|milk|egg|eggs|soy|gluten|shellfish)\b', text))
+    if not (budget or cheaper or city or spicy_wala or restriction):
+        return None
+    rest = text
+    rest = re.sub(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*\d{2,5}', ' ', rest)
+    rest = re.sub(r'\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?|rs\.?)\b',
+                  ' ', rest)
+    if spicy_wala:  # 'spicy under 100' is a new ask, 'spicy wala' is not
+        rest = re.sub(r'\b(spicy|spiecy|teekha|masaledar|wala|wali)\b',
+                      ' ', rest)
+    rest = re.sub(r'\b(cheaper|cheap|sasta|sasti|kam price|less price|'
+                  r'budget wala|veg|vegetarian|shakahari|only|no|without|'
+                  r'bina|peanut|dairy|milk|egg|eggs|soy|gluten|shellfish|'
+                  r'in|at|me|mein|please|options?|dikhao|dikha|batao|'
+                  r'btaon|kuch|aur|and|then|ab|hai|chahiye|'
+                  r'for this order|this order)\b',
+                  ' ', rest)
+    for c in _CITIES:
+        rest = rest.replace(c.casefold(), ' ')
+    if re.sub(r'[^a-z]', '', rest):
+        return None  # something new was asked; it stands alone
+    return {'budget': budget, 'cheaper': cheaper, 'city': city,
+            'spicy_wala': spicy_wala, 'restriction': restriction}
 
 
 def _blocked_sweet_reply(matches, profile, hinglish=False):
@@ -527,7 +589,7 @@ class GenieRuntime:
                 cart = None
             session = self.session_state.setdefault(user_id, {
                 'recent_turns': [], 'last_search': None, 'cart': None,
-                'language': None, 'last_category': None,
+                'language': None, 'last_category': None, 'last_ask': None,
                 'blocked_sweets': []})
             language = detect_language(message)
             hinglish = language == 'hinglish'
@@ -668,7 +730,10 @@ class GenieRuntime:
             # Specific named dish ("panner pista sweet", pizza): answer
             # availability honestly before category/stale-context flows
             # repeat a generic gallery as if it were that dish.
-            availability = service.dish_availability(message)
+            # Modifier-only follow-ups ("in Chennai", "under 100") are
+            # not dish names; they merge into the previous ask below.
+            availability = (None if _modifier_only(message)
+                            else service.dish_availability(message))
             if availability:
                 query = (availability['query'] if availability['available']
                          else availability['closest_query'])
@@ -688,6 +753,10 @@ class GenieRuntime:
                     if exact:
                         suggestions = exact
                     session['last_category'] = None
+                    session['last_ask'] = {
+                        'query': availability['canonical'],
+                        'budget': _budget_from_message(message),
+                        'city': None, 'cheaper': False}
                     session['blocked_sweets'] = []
                     if suggestions:
                         session['last_search'] = {
@@ -728,6 +797,10 @@ class GenieRuntime:
                     for name in closest_names[:3])
                 session['last_category'] = (
                     'sweet' if query == 'sweet' else None)
+                session['last_ask'] = {
+                    'query': query,
+                    'budget': _budget_from_message(message),
+                    'city': None, 'cheaper': False}
                 session['blocked_sweets'] = (
                     blocked if query == 'sweet' and not suggestions
                     else [])
@@ -783,33 +856,69 @@ class GenieRuntime:
                         ('Yeh yahan available hai:\n' if hinglish else
                          'It is available here:\n') +
                         '\n'.join(f'- {place}' for place in places))
-            if _is_sweet_category(message):
+            # Category search, with follow-up modifiers merged into the
+            # previous ask: "methai" then "under 100" is sweets under
+            # ₹100, never generic tasty. A new category replaces the old.
+            modifier = _modifier_only(message)
+            last_ask = session.get('last_ask') or (
+                {'query': session['last_category']}
+                if session.get('last_category') else None)
+            category = _category_of(message)
+            ask = None
+            if modifier and last_ask:
+                query = last_ask['query']
+                if modifier['spicy_wala'] and 'spicy' not in query:
+                    query += ' spicy'
+                budget = modifier['budget']
+                if budget is None and modifier['cheaper']:
+                    prices = [d['price'] for d in
+                              (session.get('last_search') or {})
+                              .get('suggestions') or [] if d.get('price')]
+                    budget = (min(prices) - 1 if prices
+                              else last_ask.get('budget'))
+                if budget is None:
+                    budget = last_ask.get('budget')
+                ask = {'query': query, 'budget': budget,
+                       'city': modifier['city'] or last_ask.get('city'),
+                       'cheaper': modifier['cheaper']}
+            elif category and not modifier:
+                ask = {'query': category,
+                       'budget': _budget_from_message(message),
+                       'city': None, 'cheaper': False}
+            if ask:
                 result = await run_in_threadpool(
-                    service.search_restaurants, profile, 'sweet', None,
-                    False, _budget_from_message(message), None,
-                    profile.get('city'), 30, None,
+                    service.search_restaurants, profile, ask['query'], None,
+                    False, ask['budget'], None,
+                    ask['city'] or profile.get('city'), 30, None,
                     location[0] if location else None,
                     location[1] if location else None)
                 suggestions = _suggestions_from_search(result)
+                if ask['cheaper']:
+                    suggestions.sort(key=lambda d: d.get('price') or 0)
                 blocked = result.get('blocked_matches') or []
-                session['last_category'] = 'sweet'
+                session['last_category'] = ask['query']
+                session['last_ask'] = ask
+                session['last_search'] = (
+                    {'query': ask['query'], 'suggestions': suggestions}
+                    if suggestions else None)
+                sweet = 'sweet' in ask['query'].split()
+                session['blocked_sweets'] = (
+                    blocked if sweet and not suggestions else [])
+                label = ask['query']
+                under = (f" under ₹{ask['budget']}"
+                         if ask['budget'] else '')
                 if suggestions:
-                    session['blocked_sweets'] = []
-                    session['last_search'] = {
-                        'query': message, 'suggestions': suggestions}
                     return deterministic(
-                        ('Yeh meetha options aapke liye safe hain — '
-                         'cards me dekhiye.' if hinglish else
-                         'Here are sweet options that are safe for you — '
-                         'tap a card to order.'),
+                        (f"Yeh {label} options{under} aapke liye safe "
+                         'hain — cards me dekhiye.' if hinglish else
+                         f'Here are {label} options{under} that are safe '
+                         'for you — tap a card to order.'),
                         suggestions=suggestions, blocked=blocked)
-                session['last_search'] = None
-                session['blocked_sweets'] = blocked
-                if blocked:
+                if sweet and blocked:
                     return deterministic(
                         _blocked_sweet_reply(blocked, profile, hinglish),
                         blocked=blocked)
-                nearest = result.get('nearest_dessert')
+                nearest = result.get('nearest_dessert') if sweet else None
                 if nearest:
                     return deterministic(
                         (f"Is budget me koi meetha nahi hai. Sabse paas "
@@ -818,32 +927,13 @@ class GenieRuntime:
                          f"No sweet fits that budget. The closest sweet is "
                          f"{nearest['name']} at ₹{nearest['price']}."))
                 return deterministic(
-                    'Yahan koi meetha available nahi hai.' if hinglish
-                    else 'No sweet is available near you right now.')
-            if re.search(r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|'
-                         r'masaledar|chatpata)\b', text):
-                result = await run_in_threadpool(
-                    service.search_restaurants, profile, 'spicy', None,
-                    False, _budget_from_message(message), None,
-                    profile.get('city'), 30, None,
-                    location[0] if location else None,
-                    location[1] if location else None)
-                suggestions = _suggestions_from_search(result)
-                session['last_category'] = 'spicy'
-                session['blocked_sweets'] = []
-                session['last_search'] = (
-                    {'query': message, 'suggestions': suggestions}
-                    if suggestions else None)
-                if suggestions:
-                    return deterministic(
-                        ('Yeh teekha options aapke liye safe hain — '
-                         'cards me dekhiye.' if hinglish else
-                         'Here are spicy options that are safe for you — '
-                         'tap a card to order.'),
-                        suggestions=suggestions)
-                return deterministic(
-                    'Is budget me koi teekha option nahi hai.' if hinglish
-                    else 'No spicy option fits that budget near you.')
+                    (f'Is budget me koi {label} option nahi hai.'
+                     if hinglish and ask['budget'] else
+                     f'Yahan koi {label} option available nahi hai.'
+                     if hinglish else
+                     f'No {label} option fits that budget near you.'
+                     if ask['budget'] else
+                     f'No {label} option is available near you right now.'))
             # Structured context every turn, on top of LangGraph history:
             # references like "isko", "ye restaurant", "upper order" and
             # "order id" resolve from this state, not model guessing.
@@ -856,6 +946,7 @@ class GenieRuntime:
                 'recent_turns': session.get('recent_turns', [])[-6:],
                 'last_search': session.get('last_search'),
                 'last_category': session.get('last_category'),
+                'last_ask': session.get('last_ask'),
                 'blocked_sweets': session.get('blocked_sweets'),
                 'cart': cart or session.get('cart'),
                 'last_placed_order': latest.get('order'),
@@ -879,17 +970,19 @@ class GenieRuntime:
             out = await asyncio.wait_for(
                 self.run_turn(token, user_id, self.checkpointer, message,
                               emit=emit, memory=memory, **_extra), 60)
-            category = next((word for word in (
-                'sweet', 'dessert', 'meetha', 'mithai', 'methai', 'methaa', 'meethaa', 'mitha', 'tasty',
-                'protein', 'jain',
-                'light', 'calorie') if word in text), None)
+            category = _category_of(message) or (
+                'tasty' if re.search(r'\b(tasty|yummy|popular)\b', text)
+                else None)
             if category:
                 session['last_category'] = category
+                session['last_ask'] = {
+                    'query': category,
+                    'budget': _budget_from_message(message),
+                    'city': None, 'cheaper': False}
                 if not out.get('suggestions'):
                     # New category, no results: old cards are dead context.
                     session['last_search'] = None
-                if category not in ('sweet', 'dessert', 'meetha', 'mithai',
-                                    'methai', 'methaa', 'meethaa', 'mitha'):
+                if 'sweet' not in category.split():
                     session['blocked_sweets'] = []
             if out.get('suggestions'):
                 session['last_search'] = {

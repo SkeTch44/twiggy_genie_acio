@@ -596,6 +596,18 @@ generic tasty dishes for an empty category. Guarded by
 continental) x 39 spellings x 3 budgets x 4 profiles = 468 cases with a catalog oracle, so
 precision is checked by machine, not by the user's hand.
 
+## 31. Follow-up modifiers forgot the previous ask (26 Dec)
+
+"METHAI" showed sweets; "UNDER 100" then showed generic tasty vada
+pav. Each message was parsed alone. Fix (Ponytail, one last-ask state
+per layer): modifier-only follow-ups (under X, cheaper, veg only,
+no dairy, in Chennai, spicy wala) merge into the previous category/
+query in both the UI parser (`mergeAsk`) and the backend runtime
+(`_modifier_only` + `last_ask`); a new category replaces it, and
+"spicy under 100" stands alone. Guarded by
+`tests/test_context_merge.py` (methai/spicy/sweet-cheaper/
+south-indian sequences, backend + UI via node).
+
 ---
 
 ## Known bottlenecks we accepted

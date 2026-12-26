@@ -414,7 +414,7 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 const $=s=>document.querySelector(s);
 const state={token:localStorage.getItem('twiggy_account')==='1'?localStorage.getItem('twiggy_token'):null,account:localStorage.getItem('twiggy_account')==='1',name:'',email:localStorage.getItem('twiggy_email')||'',
  profile:JSON.parse(localStorage.getItem('twiggy_profile')||'null')||{diet:'nonveg',allergens:[],city:'Delhi',budget:1000000},chats:[],currentChatId:null,orderRestrictions:{},
- cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,blockedSweets:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,
+ cart:null,preview:null,previewFromChat:false,lastSuggestions:[],lastIntent:null,lastAsk:null,blockedSweets:[],lastOrder:null,busy:false,addresses:[],selectedAddressId:null,addressTickFor:null,pendingAddressMissing:null,
  group:null,pendingGroup:new URLSearchParams(location.search).get('group')||null,groupHost:false,plateItems:[],started:false,
  location:JSON.parse(localStorage.getItem('twiggy_location')||'null')};
 const CUISINE_ART={Seafood:['#F1F1F1','#171717'],'North Indian':['#F7F7F7','#171717'],'South Indian':['#EFEFEF','#171717'],
@@ -562,9 +562,9 @@ function flatten(res){
   out.push({...d,restaurant_name:r.name,cuisine:r.cuisine,city:r.city,distance_km:r.distance_km,rating:d.rating??r.rating,eta_min:d.eta_min??r.eta_min});}
  return out;
 }
-async function fetchSearch({query='',limit=10,maxPrice=null}={}){
+async function fetchSearch({query='',limit=10,maxPrice=null,city=null}={}){
  await ensureToken();
- const q=new URLSearchParams({query,limit:String(limit),city:state.profile.city,...locParams()});
+ const q=new URLSearchParams({query,limit:String(limit),city:city||state.profile.city,...locParams()});
  if(maxPrice)q.set('max_price',String(maxPrice));
  return api('/api/restaurants?'+q);
 }
@@ -632,7 +632,7 @@ function clearGroup(){
   history.replaceState(null,'',u.pathname+u.search+u.hash);}}
 function resetChatView(){
  state.started=false;state.preview=null;state.lastSuggestions=[];state.plateItems=[];clearGroup();state.blockedSweets=[];
- state.lastIntent=null;state.plateItems=[];clearGroup();
+ state.lastIntent=null;state.lastAsk=null;state.plateItems=[];clearGroup();
  $('#chat').innerHTML='';$('#idle').style.display='';
  $('#threadTitle').textContent='New chat';
 }
@@ -783,9 +783,40 @@ function parseAsk(text){
   :/\b(north ?indian)\b/.test(t)?'north indian'
   :/\b(continental|contimental)\b/.test(t)?'continental'
   :/\b(chinese|chainese|chines)\b/.test(t)?'chinese':'';
+ const city=(['Delhi','Mumbai','Bengaluru','Hyderabad','Chennai','Pune']
+  .find(c=>new RegExp('\\b(?:in|at)\\s+'+c.toLowerCase()+'\\b|\\b'+c.toLowerCase()+'\\s+(?:me|mein)\\b').test(t)))||null;
+ const cheaper=/\b(cheaper|cheap|sasta|sasti|kam price|less price)\b/.test(t);
+ const spicyWala=/\b(spicy|spiecy|teekha|masaledar)\s+(wala|wali)\b/.test(t);
+ const restriction=/\b(veg|vegetarian|shakahari)\s+only\b|\bonly\s+veg\b|\b(no|without|bina)\s+(?:\w+\s+){0,2}(peanut|dairy|milk|egg|eggs|soy|gluten|shellfish)\b/.test(t);
+ // Modifier-only follow-up ("under 100", "cheaper", "veg only",
+ // "no dairy", "in Chennai", "spicy wala"): nothing new asked, so it
+ // merges into the previous ask instead of a generic tasty search.
+ let rest=t.replace(/(?:under|below|within|₹|rs\.?)\s*₹?\s*\d{2,5}/g,' ')
+  .replace(/\d{2,5}\s*(?:ke andar|ke ander|tak|rupees?|rs\.?)\b/g,' ');
+ if(spicyWala)rest=rest.replace(/\b(spicy|spiecy|teekha|masaledar|wala|wali)\b/g,' ');
+ rest=rest.replace(/\b(cheaper|cheap|sasta|sasti|kam price|less price|veg|vegetarian|shakahari|only|no|without|bina|peanut|dairy|milk|egg|eggs|soy|gluten|shellfish|in|at|me|mein|please|options?|dikhao|dikha|batao|btaon|kuch|aur|and|then|ab|hai|chahiye|for this order|this order)\b/g,' ');
+ for(const c of ['delhi','mumbai','bengaluru','hyderabad','chennai','pune'])rest=rest.replaceAll(c,' ');
+ const modifierOnly=!!(budget||cheaper||city||spicyWala||restriction)
+  &&!rest.replace(/[^a-z]/g,'');
  return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,spicy,specific,category,
+  city,cheaper,spicyWala,modifierOnly,
   light:category==='light',query:specific?(specific.available?specific.query:specific.closestQuery).toLowerCase()
     :dish||(sweet?'sweet':spicy?'spicy':protein?'protein':jain?'jain':category||(/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':''))};
+}
+function mergeAsk(ask){
+ // "methai" then "under 100" = sweets under ₹100. A new category or
+ // dish replaces the previous ask; a modifier inherits it.
+ if(ask.modifierOnly&&state.lastAsk){
+  const last=state.lastAsk;
+  const prices=state.lastSuggestions.map(d=>d.price).filter(Boolean);
+  const merged={...last,
+   budget:ask.budget??(ask.cheaper&&prices.length?Math.min(...prices)-1:last.budget),
+   city:ask.city||last.city,cheaper:ask.cheaper,
+   spicy:last.spicy||ask.spicyWala,
+   query:last.query+(ask.spicyWala&&!last.query.includes('spicy')?' spicy':'')};
+  state.lastAsk=merged;return merged;}
+ if(ask.query||ask.specific)state.lastAsk=ask;
+ return ask;
 }
 function renderSuggestionGallery(dishes,ask={}){
  state.lastSuggestions=dishes;
@@ -799,13 +830,13 @@ function renderSuggestionGallery(dishes,ask={}){
  gal.addEventListener('scroll',()=>{const i=Math.round(gal.scrollLeft/356);
   wrap.querySelectorAll('.gal-dots i').forEach((d,j)=>d.classList.toggle('on',j===i));},{passive:true});
 }
-async function suggestFor(text){
- const ask=parseAsk(text);setStatus('Looking for places near you…');
+async function suggestFor(text,ask=mergeAsk(parseAsk(text))){
+ setStatus('Looking for places near you…');
  // New category/intent overrides old cards immediately, even if this
  // search finds nothing (stale Schezwan card after a sweet request).
  state.lastSuggestions=[];state.lastIntent=ask.sweet?'sweet':ask.query||null;
  if(!ask.sweet)state.blockedSweets=[];
- const search=await fetchSearch({query:ask.query,limit:30,maxPrice:ask.budget});
+ const search=await fetchSearch({query:ask.query,limit:30,maxPrice:ask.budget,city:ask.city});
  let dishes=flatten(search);
  let unavailable=false;
  const DESSERTS=['gulab jamun','rasmalai','chocolate brownie','fruit custard','peanut chikki'];
@@ -817,7 +848,8 @@ async function suggestFor(text){
  if(ask.budget)dishes=dishes.filter(d=>d.price<=ask.budget);
  if(ask.kcal)dishes=dishes.filter(d=>d.calories_kcal<=ask.kcal);
  if(ask.jain)dishes=dishes.filter(d=>d.jain_friendly);
- if(ask.protein)dishes.sort((a,b)=>((b.protein_g||0)-(a.protein_g||0))||((b.rating||0)-(a.rating||0)));
+ if(ask.cheaper)dishes.sort((a,b)=>a.price-b.price);
+ else if(ask.protein)dishes.sort((a,b)=>((b.protein_g||0)-(a.protein_g||0))||((b.rating||0)-(a.rating||0)));
  else if(ask.jain&&ask.light)dishes.sort((a,b)=>(a.calories_kcal||9999)-(b.calories_kcal||9999));
  else dishes.sort((a,b)=>((b.rating||0)-(a.rating||0))||a.price-b.price);
  let note='';
@@ -843,7 +875,7 @@ async function suggestFor(text){
    :'No sweet is available near you right now.'));
   return;}
  if((unavailable||(!dishes.length&&ask.query))&&!ask.category&&!ask.protein&&!ask.jain&&!ask.spicy){
-  dishes=(await fetchDishes({query:'tasty',limit:30,maxPrice:ask.budget}))
+  dishes=(await fetchDishes({query:'tasty',limit:30,maxPrice:ask.budget,city:ask.city}))
    .filter(d=>(!ask.budget||d.price<=ask.budget)&&(!ask.kcal||d.calories_kcal<=ask.kcal)
     &&(!ask.jain||d.jain_friendly));
   if(ask.protein)dishes.sort((a,b)=>((b.protein_g||0)-(a.protein_g||0))||((b.rating||0)-(a.rating||0)));
@@ -868,7 +900,7 @@ async function suggestFor(text){
  }else{
   const bits=[];if(ask.budget)bits.push('under '+money(ask.budget));
   if(ask.kcal)bits.push('under '+ask.kcal+' kcal');if(ask.protein)bits.push(Math.max(...dishes.map(d=>d.protein_g||0))>=15?'high in protein':'most protein available for your taste');
-  if(ask.jain)bits.push('Jain friendly');if(ask.sweet)bits.push('sweet');if(ask.spicy)bits.push('spicy');
+  if(ask.jain)bits.push('Jain friendly');if(ask.sweet)bits.push('sweet');if(ask.spicy)bits.push('spicy');if(ask.category)bits.push(ask.category);if(ask.city)bits.push('in '+ask.city);
   addMsg('genie',`Found ${dishes.length} tasty ${dishes.length===1?'option':'options'}${bits.length?' '+bits.join(', '):''} — all safe for you. Tap Order it, or just say “order it”.`);
  }
  renderSuggestionGallery(dishes,ask);
@@ -1028,8 +1060,8 @@ async function handleUserText(text){
     await orderDish(state.lastSuggestions[0]);return;}}
   if(answerContextQuestion(text))return;
   if(await answerOrderQuestion(text))return;
-  const ask=parseAsk(text);
-  if(ask.query||ask.budget||ask.kcal||ask.protein||ask.jain){await suggestFor(text);return;}
+  const ask=mergeAsk(parseAsk(text));
+  if(ask.query||ask.budget||ask.kcal||ask.protein||ask.jain){await suggestFor(text,ask);return;}
   if(/\b(sweet|dessert|meetha|mithai|methai|tasty|protein|jain|light|calorie)\b/.test(t)){
    state.lastSuggestions=[];state.lastIntent=t;}
   const out=await streamChat(text);
