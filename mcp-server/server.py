@@ -84,16 +84,44 @@ def view_cart() -> ToolResult:
     return _result('view_cart', service.view_cart(_user()))
 
 
+def _address_arg(recipient_name, phone, address_line, city, landmark,
+                 recipient_type):
+    if not any((recipient_name, phone, address_line, city)):
+        return None
+    return {'recipient_name': recipient_name or '', 'phone': phone or '',
+            'address_line': address_line or '', 'city': city or '',
+            'landmark': landmark or '',
+            'recipient_type': recipient_type or 'self'}
+
+
 @mcp.tool(output_schema=output_schema('preview_order'))
-def preview_order() -> ToolResult:
-    """Validate and preview the cart, issuing an expiring confirmation ID. Does not place an order."""
-    return _result('preview_order', service.preview_order(_user()))
+def preview_order(address_id: Id | None = None,
+                  recipient_name: Text | None = None,
+                  phone: Text | None = None,
+                  address_line: Text | None = None,
+                  city: Text | None = None,
+                  landmark: Text | None = None,
+                  recipient_type: Literal['self', 'other'] | None = None) -> ToolResult:
+    """Validate and preview the cart, issuing an expiring confirmation ID bound to the delivery address. Does not place an order. Ask the user for their delivery address (name, phone, address line, city) and pass it here, or pass address_id from saved_addresses in a previous preview. The response includes delivery_address, saved_addresses and address_required; show the exact address to the user and only place after they approve it."""
+    return _result('preview_order', service.preview_order(
+        _user(), address_id,
+        _address_arg(recipient_name, phone, address_line, city, landmark,
+                     recipient_type)))
 
 
 @mcp.tool(output_schema=output_schema('place_order'))
-def place_order(confirmation_id: Id) -> ToolResult:
-    """Place an order after explicit user approval with a fresh, single-use confirmation ID."""
-    return _result('place_order', service.place_order(_user(), confirmation_id))
+def place_order(confirmation_id: Id, address_id: Id | None = None,
+                recipient_name: Text | None = None,
+                phone: Text | None = None,
+                address_line: Text | None = None,
+                city: Text | None = None,
+                landmark: Text | None = None,
+                recipient_type: Literal['self', 'other'] | None = None) -> ToolResult:
+    """Place an order after explicit user approval of the preview (items, total and exact delivery address) with a fresh, single-use confirmation ID. The address must match the preview; if the user gives or changes an address, preview again first."""
+    return _result('place_order', service.place_order(
+        _user(), confirmation_id, address_id=address_id,
+        delivery_address=_address_arg(recipient_name, phone, address_line,
+                                      city, landmark, recipient_type)))
 
 
 @mcp.tool(output_schema=output_schema('order_status'))

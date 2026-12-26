@@ -112,20 +112,6 @@ class Cart(TypedDict):
     total_calories_kcal: int
 
 
-class Preview(Cart):
-    confirmation_id: str
-    within_budget: bool
-    budget_message: str
-    restaurant_name: NotRequired[str]
-    restaurant_city: NotRequired[str]
-    restaurant_lat: NotRequired[float]
-    restaurant_lng: NotRequired[float]
-    distance_km: NotRequired[float]
-    travel_minutes: NotRequired[int]
-    prep_minutes: NotRequired[int]
-    eta_min: NotRequired[int]
-
-
 class DeliveryAddress(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid', strict=True)
     id: str
@@ -140,6 +126,23 @@ class DeliveryAddress(TypedDict):
     lng: NotRequired[float | None]
     created_at: float
     confirmed_at: NotRequired[float | None]
+
+
+class Preview(Cart):
+    confirmation_id: str
+    within_budget: bool
+    budget_message: str
+    restaurant_name: NotRequired[str]
+    restaurant_city: NotRequired[str]
+    restaurant_lat: NotRequired[float]
+    restaurant_lng: NotRequired[float]
+    distance_km: NotRequired[float]
+    travel_minutes: NotRequired[int]
+    prep_minutes: NotRequired[int]
+    eta_min: NotRequired[int]
+    delivery_address: NotRequired[DeliveryAddress | None]
+    saved_addresses: NotRequired[list[DeliveryAddress]]
+    address_required: NotRequired[bool]
 
 
 class Order(TypedDict):

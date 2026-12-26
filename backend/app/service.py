@@ -1046,7 +1046,9 @@ class Store:
     # ---------- saved delivery addresses ----------
     def list_addresses(self, user):
         with self.engine.connect() as conn:
-            return [address_chat.clean_address(dict(row))
+            return [address_chat.clean_address(
+                        {k: v for k, v in dict(row).items()
+                         if k != 'user_id'})
                     for row in conn.execute(
                 select(db.addresses).where(db.addresses.c.user_id == user['id'])
                 .order_by(db.addresses.c.created_at.desc())).mappings()]
@@ -1575,18 +1577,50 @@ def _snapshot(result):
     return hashlib.sha256(json.dumps(result, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def preview_order(user):
+def _resolve_address(user, address_id=None, delivery_address=None):
+    """MCP address entry without an 8th tool: saved id or new fields.
+
+    A new address given explicitly in the external chat is saved
+    (deduped) and marked confirmed — the preview shows it back and
+    place_order needs explicit approval, which is the review gate.
+    Returns (address_or_None, error_or_None).
+    """
+    if address_id:
+        address = store.address_for(user, address_id)
+        return (address, None) if address else (None, {
+            'error': 'address_not_found',
+            'message': 'That saved address could not be found. '
+                       'Preview again with a saved address_id from '
+                       'saved_addresses, or pass delivery_address fields.'})
+    if delivery_address:
+        saved = store.create_address(user, delivery_address)
+        if 'error' in saved:
+            return None, saved
+        return store.confirm_address(user, saved['id']), None
+    return None, None
+
+
+def preview_order(user, address_id=None, delivery_address=None):
+    # Resolve (and maybe save) the address before the cart transaction:
+    # a nested write inside it locks SQLite.
+    address, addr_error = _resolve_address(user, address_id,
+                                           delivery_address)
+    if addr_error:
+        return addr_error
+    saved_addresses = store.list_addresses(user)
     with store.transaction(user) as (conn, cart):
         result, error = _validate_cart(user, conn, cart)
         if error:
             return error
         cid = 'cfm_' + secrets.token_urlsafe(24)
         conn.execute(delete(db.confirmations).where(db.confirmations.c.user_id == user['id']))
-        conn.execute(db.confirmations.insert().values(id=cid, user_id=user['id'], cart_version=cart['version'], total=result['total'], expires_at=time.time() + 300, snapshot_hash=_snapshot(result)))
+        conn.execute(db.confirmations.insert().values(id=cid, user_id=user['id'], cart_version=cart['version'], total=result['total'], expires_at=time.time() + 300, snapshot_hash=_snapshot({**result, 'address_id': (address or {}).get('id')}), delivery_address=address))
         restaurant = store.r_by_id.get(cart['restaurant_id']) or {}
         prep = max((store.d_by_id[i]['prep_minutes']
                     for i in cart['items'] if i in store.d_by_id), default=0)
-        estimate = (delivery_estimate(user, restaurant, prep)
+        estimate = (delivery_estimate(user, restaurant, prep,
+                                      (address or {}).get('lat'),
+                                      (address or {}).get('lng'))
                     if restaurant else {})
         return {**result, 'confirmation_id': cid, 'within_budget': True,
                 'budget_message': '',
@@ -1594,15 +1628,21 @@ def preview_order(user):
                 'restaurant_city': restaurant.get('city', ''),
                 'restaurant_lat': restaurant.get('lat', 0.0),
                 'restaurant_lng': restaurant.get('lng', 0.0),
+                'delivery_address': address,
+                'saved_addresses': saved_addresses,
+                'address_required': address is None,
                 **estimate}
 
 
 def place_order(user, confirmation_id, address_id=None,
-                require_address=False):
+                require_address=False, delivery_address=None):
     # UI orders must name a saved delivery address (self or someone else).
     # The MCP tool keeps its original contract and may omit it; evaluators'
     # place_order calls are unchanged.
-    address = store.address_for(user, address_id) if address_id else None
+    address, addr_error = _resolve_address(user, address_id,
+                                           delivery_address)
+    if addr_error:
+        return addr_error
     if require_address and not address:
         return {'error': 'address_required',
                 'message': 'Add a delivery address before placing '
@@ -1620,10 +1660,26 @@ def place_order(user, confirmation_id, address_id=None,
         conf = conn.execute(select(db.confirmations).where(db.confirmations.c.id == confirmation_id, db.confirmations.c.user_id == user['id'])).mappings().one_or_none()
         if not conf or conf['expires_at'] <= time.time() or conf['cart_version'] != cart['version']:
             return {'error': 'confirmation_required', 'message': 'Preview the current cart first.'}
+        preview_address = conf['delivery_address']
+        if preview_address:
+            if address and address.get('id') != preview_address.get('id'):
+                return {'error': 'address_changed',
+                        'message': 'Delivery address changed since preview. '
+                                   'Preview again with the new address, '
+                                   'then place with the fresh confirmation.'}
+            address = preview_address
+        elif address and not require_address:
+            # MCP only: UI preview has no address, its review card is
+            # the approval surface, so UI place may name the address.
+            return {'error': 'address_changed',
+                    'message': 'Preview did not include a delivery address. '
+                               'Preview again with address_id or '
+                               'delivery_address so the user approves the '
+                               'exact address, then place.'}
         result, error = _validate_cart(user, conn, cart)
         if error:
             return error
-        if result['total'] != conf['total'] or _snapshot(result) != conf['snapshot_hash']:
+        if result['total'] != conf['total'] or _snapshot({**result, 'address_id': (preview_address or {}).get('id')}) != conf['snapshot_hash']:
             return {'error': 'cart_changed', 'message': 'Preview the current cart again.'}
         oid = 'ord_' + uuid.uuid4().hex
         conn.execute(db.orders.insert().values(id=oid, user_id=user['id'], items=result['items'], total=result['total'], status='placed', placed_at=time.time(), delivery_address=address))

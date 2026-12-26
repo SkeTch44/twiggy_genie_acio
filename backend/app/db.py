@@ -45,7 +45,8 @@ confirmations = Table('confirmations', metadata,
     Column('id', String, primary_key=True), Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
     Column('cart_version', Integer, nullable=False), Column('total', Integer, nullable=False),
     Column('expires_at', Float, nullable=False),
-    Column('snapshot_hash', String(64), nullable=True))
+    Column('snapshot_hash', String(64), nullable=True),
+    Column('delivery_address', JSON, nullable=True))
 orders = Table('orders', metadata,
     Column('id', String, primary_key=True), Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
     Column('items', JSON, nullable=False), Column('total', Integer, nullable=False),
@@ -156,6 +157,9 @@ def initialize(engine, restaurant_rows, dish_rows):
         for col in ('lat', 'lng'):
             if col not in addr_cols:
                 conn.exec_driver_sql(f'ALTER TABLE addresses ADD COLUMN {col} FLOAT')
+        # v6: address bound into the preview confirmation snapshot.
+        if 'delivery_address' not in {c['name'] for c in inspect(conn).get_columns('confirmations')}:
+            conn.exec_driver_sql('ALTER TABLE confirmations ADD COLUMN delivery_address JSON')
         # v5: human-review confirmation timestamp on addresses.
         if 'confirmed_at' not in addr_cols:
             conn.exec_driver_sql(

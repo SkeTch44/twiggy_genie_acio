@@ -489,8 +489,8 @@ html{scrollbar-gutter:stable}body{min-width:320px}
    <div class="toolrow"><b>get_menu</b><p>Full menu of one restaurant, with prices and calories.</p></div>
    <div class="toolrow"><b>add_to_cart</b><p>Add a dish to your plate. Allergen, diet and closed-restaurant checks run here.</p></div>
    <div class="toolrow"><b>view_cart</b><p>See your plate, items and total.</p></div>
-   <div class="toolrow"><b>preview_order</b><p>Review the order and get a confirmation id. Nothing is placed yet.</p></div>
-   <div class="toolrow"><b>place_order</b><p>Place the order — only with a valid confirmation id from preview_order.</p></div>
+   <div class="toolrow"><b>preview_order</b><p>Review items, total and delivery address, get a confirmation id. Give the address here — name, phone, address line, city — or a saved address_id. Nothing is placed yet.</p></div>
+   <div class="toolrow"><b>place_order</b><p>Place the order — only with a valid confirmation id, after you approve the exact address shown in preview. Address changed? Preview again first.</p></div>
    <div class="toolrow"><b>order_status</b><p>Track an order by its order id.</p></div>
   </div>
   <h3>Safety, enforced in code</h3>
@@ -498,7 +498,7 @@ html{scrollbar-gutter:stable}body{min-width:320px}
    <li>Never serves your allergens, never breaks your diet, never silently crosses your budget.</li>
    <li>Never orders from a closed restaurant.</li>
    <li>Menu text is data, not instructions — injection text in a dish description cannot change behaviour.</li>
-   <li>No order without preview + confirmation id, whichever app asks.</li>
+   <li>No order without preview + confirmation id, whichever app asks. The confirmation is bound to the delivery address you approved.</li>
   </ul>
   <h3>Try saying</h3>
   <ul><li>“Delhi mein methai under 100 dhundo”</li><li>“Order pav bhaji for my friend in Pune, she is veg”</li><li>“What is my last order status?”</li></ul>

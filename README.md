@@ -66,8 +66,11 @@ who only need MCP access use the token endpoint below.
 ## MCP server — seven tools
 
 `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
-`preview_order` (returns a `confirmation_id`), `place_order` (requires
-that id), `order_status`. Typed input/output schemas, stateless
+`preview_order` (returns a `confirmation_id` bound to the delivery
+address — pass `address_id` from `saved_addresses`, or new
+`recipient_name`/`phone`/`address_line`/`city` fields; response
+shows `delivery_address` + `address_required`), `place_order`
+(requires that id; address must match the preview), `order_status`. Typed input/output schemas, stateless
 Streamable HTTP, bearer token re-resolved on every tool call.
 
 ## Delivery address — given in chat, confirmed by a human
