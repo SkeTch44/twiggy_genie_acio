@@ -118,7 +118,14 @@ def make_engine(url=None):
     url = url or os.environ.get('DATABASE_URL') or 'sqlite:///' + str(Path(__file__).resolve().parents[2] / 'twiggy.db')
     if url.startswith(('postgres://', 'postgresql://')):
         url = 'postgresql+psycopg://' + url.split('://', 1)[1]
-    engine = create_engine(url, pool_pre_ping=True)
+    if url.startswith('postgresql'):
+        # pool_pre_ping costs a database round trip on every checkout,
+        # and one MCP call checks out several connections. Recycle
+        # pooled connections instead so stale ones are replaced.
+        engine = create_engine(url, pool_pre_ping=False, pool_recycle=280,
+                               pool_size=5, max_overflow=5, pool_timeout=10)
+    else:
+        engine = create_engine(url, pool_pre_ping=True)
     if engine.dialect.name == 'sqlite':
         @event.listens_for(engine, 'connect')
         def sqlite_setup(connection, _):

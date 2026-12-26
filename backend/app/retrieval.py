@@ -319,7 +319,8 @@ def rank(query, candidates, engine):
     if not candidates or not tokens(query):
         return {}
     lexical = keyword_rank(query, candidates)
-    if engine.dialect.name == 'postgresql':
+    if (engine.dialect.name == 'postgresql'
+            and os.getenv('RAG_MODE', 'keyword') in ('fts', 'hybrid')):
         try:
             with engine.connect() as conn:
                 fts = postgres_keyword_rank(conn, query, candidates)

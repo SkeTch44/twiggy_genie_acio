@@ -920,6 +920,9 @@ class Store:
             row = conn.execute(select(db.users.c.profile).where(
                 db.users.c.id == user['id'])).mappings().one()
             profile = dict(row['profile'])
+            if (restrictions or {}) == (profile.get('_order_restrictions')
+                                        or {}):
+                return restrictions or {}
             if restrictions:
                 profile['_order_restrictions'] = restrictions
             else:
@@ -947,6 +950,8 @@ class Store:
             row = conn.execute(select(db.users.c.profile).where(
                 db.users.c.id == user['id'])).mappings().one()
             profile = dict(row['profile'])
+            if (owners or {}) == (profile.get('_group_owners') or {}):
+                return
             if owners:
                 profile['_group_owners'] = owners
             else:
@@ -1271,16 +1276,26 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
     low_cal = bool(_LOW_CAL_RE.search(q))
     nearest_dessert = None  # cheapest eligible sweet above the price cap
     price_cap = min(1_000_000 if user.get('_budget_override') else user.get('budget', 1_000_000), max_price if max_price is not None else 1_000_000)
+    # One joined query for open restaurants and their dishes. Live
+    # rows, not the in-memory catalog, so a restaurant closed in the
+    # database disappears from search immediately.
+    statement = (select(*_joined_columns())
+                 .join(db.dishes,
+                       db.dishes.c.restaurant_id == db.restaurants.c.id)
+                 .where(db.restaurants.c.is_open.is_(True))
+                 .order_by(db.restaurants.c.id, db.dishes.c.id))
+    if city:
+        from sqlalchemy import func
+        statement = statement.where(
+            func.lower(db.restaurants.c.city) == city.casefold())
+    rows, menus = [], {}
     with store.engine.connect() as conn:
-        statement = select(db.restaurants).where(db.restaurants.c.is_open.is_(True))
-        if city:
-            from sqlalchemy import func
-            statement = statement.where(func.lower(db.restaurants.c.city) == city.casefold())
-        rows = conn.execute(statement).mappings().all()
-        ids = [r['id'] for r in rows]
-        menus = {rid: [] for rid in ids}
-        for d in conn.execute(select(db.dishes).where(db.dishes.c.restaurant_id.in_(ids))).mappings():
-            menus[d['restaurant_id']].append(d)
+        for row in conn.execute(statement).mappings():
+            r, d = _split_joined(row)
+            if r['id'] not in menus:
+                menus[r['id']] = []
+                rows.append(r)
+            menus[r['id']].append(d)
     for r in rows:
         if cuisine and r['cuisine'].casefold() != cuisine.casefold():
             continue
@@ -1443,10 +1458,16 @@ def get_menu(user, restaurant_id, lat=None, lng=None):
         return {'error': 'invalid_location',
                 'message': 'Provide both lat and lng, within range.'}
     with store.engine.connect() as conn:
-        r = conn.execute(select(db.restaurants).where(db.restaurants.c.id == restaurant_id)).mappings().one_or_none()
-        if not r:
-            return {'error': 'restaurant_not_found'}
-        menu = conn.execute(select(db.dishes).where(db.dishes.c.restaurant_id == restaurant_id).order_by(db.dishes.c.id)).mappings().all()
+        joined = conn.execute(
+            select(*_joined_columns())
+            .outerjoin(db.dishes,
+                       db.dishes.c.restaurant_id == db.restaurants.c.id)
+            .where(db.restaurants.c.id == restaurant_id)
+            .order_by(db.dishes.c.id)).mappings().all()
+    if not joined:
+        return {'error': 'restaurant_not_found'}
+    r = _split_joined(joined[0])[0]
+    menu = [d for _r, d in map(_split_joined, joined) if d['id']]
     # Keep the full menu contract; mark eligibility, don't invent ingredients.
     result = []
     for d in menu:
@@ -1466,15 +1487,33 @@ def get_menu(user, restaurant_id, lat=None, lng=None):
             'menu': result}
 
 
+def _joined_columns():
+    # Labelled restaurant + dish columns for one joined catalog query.
+    return ([c.label(f'r_{c.name}') for c in db.restaurants.c]
+            + [c.label(f'd_{c.name}') for c in db.dishes.c])
+
+
+def _split_joined(row):
+    restaurant = {k[2:]: v for k, v in row.items() if k.startswith('r_')}
+    dish = {k[2:]: v for k, v in row.items() if k.startswith('d_')}
+    return restaurant, dish
+
+
 def _catalog(conn, ids, lock=False):
-    statement = select(db.dishes).where(db.dishes.c.id.in_(ids)).order_by(db.dishes.c.id)
+    # One joined query, live rows: a dish price change or a restaurant
+    # closure in the database is rechecked at cart and placement time.
+    statement = (select(*_joined_columns())
+                 .join(db.restaurants,
+                       db.restaurants.c.id == db.dishes.c.restaurant_id)
+                 .where(db.dishes.c.id.in_(ids))
+                 .order_by(db.dishes.c.id))
     if lock:
         statement = statement.with_for_update(read=True)
-    dishes = {d['id']: d for d in conn.execute(statement).mappings()}
-    statement = select(db.restaurants).where(db.restaurants.c.id.in_({d['restaurant_id'] for d in dishes.values()})).order_by(db.restaurants.c.id)
-    if lock:
-        statement = statement.with_for_update(read=True)
-    restaurants = {r['id']: r for r in conn.execute(statement).mappings()}
+    dishes, restaurants = {}, {}
+    for row in conn.execute(statement).mappings():
+        restaurant, dish = _split_joined(row)
+        dishes[dish['id']] = dish
+        restaurants[restaurant['id']] = restaurant
     return dishes, restaurants
 
 

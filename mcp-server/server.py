@@ -24,7 +24,10 @@ class TwiggyTokenVerifier(TokenVerifier):
         user = await run_in_threadpool(service.store.user_for_token, token)
         if user is None:
             return None
-        return AccessToken(token=token, client_id=user['id'], scopes=[])
+        # Carry the just-verified profile in claims so _user() does not
+        # repeat the same database lookup on every tool call.
+        return AccessToken(token=token, client_id=user['id'], scopes=[],
+                           claims={'profile': user})
 
 
 mcp = FastMCP('twiggy', auth=TwiggyTokenVerifier(), mask_error_details=True)
@@ -32,10 +35,12 @@ mcp = FastMCP('twiggy', auth=TwiggyTokenVerifier(), mask_error_details=True)
 
 def _user():
     access = get_access_token()
-    user = service.store.user_for_token(access.token) if access else None
+    user = (access.claims or {}).get('profile') if access else None
+    if not user:
+        user = service.store.user_for_token(access.token) if access else None
     if not user or user['id'] != access.client_id:
         raise ToolError('Unauthorized; obtain a fresh Twiggy bearer token.')
-    return user
+    return dict(user)
 
 
 def _result(name, data):
