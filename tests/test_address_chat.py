@@ -200,3 +200,60 @@ def test_ui_chat_first_address_and_confirm_tick():
     assert 'isAddressText' in html
     # The form no longer auto-opens as the primary burden.
     assert 'if(!state.addresses.length)form.hidden=false' not in html
+
+
+RAW_QUERY = ('i am live in the 22/413 Aali village sarita vihar i want '
+             'you to order me something like chole bhature .under 300, '
+             'Delhi · 8527520975')
+
+
+def test_order_request_stripped_from_address():
+    # The order sentence must never become the delivery address.
+    out = address_chat.parse_address(
+        RAW_QUERY, {'name': 'rohan', 'city': 'Delhi'})
+    assert out['missing'] == []
+    assert out['phone'] == '8527520975'
+    assert out['city'] == 'Delhi'
+    assert 'chole' not in out['address_line'].lower()
+    assert 'order' not in out['address_line'].lower()
+    assert 'live' not in out['address_line'].lower()
+
+
+def test_raw_saved_address_cleaned_to_standard_structure():
+    # Old rows hold the raw query; display is structured, not the query.
+    cleaned = address_chat.clean_address({
+        'recipient_name': 'rohan', 'address_line': RAW_QUERY,
+        'landmark': '', 'city': 'Delhi', 'phone': '8527520975'})
+    assert cleaned['recipient_name'] == 'Rohan'
+    assert cleaned['address_line'] == '22/413 Aali Village, Sarita Vihar'
+    assert cleaned['city'] == 'Delhi'
+    assert cleaned['phone'] == '8527520975'
+
+
+def test_create_address_stores_structured_not_raw():
+    _token, user = _user()
+    saved = service.store.create_address(user, {
+        'recipient_type': 'self', 'recipient_name': 'rohan',
+        'phone': '8527520975', 'address_line': RAW_QUERY,
+        'landmark': '', 'city': 'Delhi'})
+    assert saved['recipient_name'] == 'Rohan'
+    assert saved['address_line'] == '22/413 Aali Village, Sarita Vihar'
+    listed = service.store.list_addresses(user)
+    assert listed[0]['address_line'] == '22/413 Aali Village, Sarita Vihar'
+    # Pincode/landmark become their own structured fields when present.
+    with_pin = address_chat.clean_address({
+        'recipient_name': 'Rohan',
+        'address_line': '22/413 Sarita Vihar Delhi 110076',
+        'landmark': 'tailors', 'city': 'Delhi', 'phone': '9876543210'})
+    assert with_pin['pincode'] == '110076'
+    assert '110076' not in with_pin['address_line']
+    assert with_pin['landmark'] == 'tailors'
+
+
+def test_ui_structured_address_block():
+    html = (Path(__file__).resolve().parents[1] / 'genie-web'
+            / 'index.html').read_text()
+    assert 'function addressBlock(a)' in html
+    assert '<b>Name:</b>' in html and '<b>Address:</b>' in html
+    assert '<b>City:</b>' in html and '<b>Phone:</b>' in html
+    assert 'Deliver to ${esc(address.recipient_name)}' not in html

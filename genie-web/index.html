@@ -972,8 +972,7 @@ function renderAddressReview(review){
   <h3>${review.confirmed?'Address confirmed':'Review this address'}</h3>
   <div class="muted">${a.recipient_type==='other'?'For someone else':'For you'} · saved to your account</div>
   <div style="margin-top:12px;font-size:16px;line-height:1.55">
-   <b>${esc(a.recipient_name)}</b><br>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)}<br>
-   Phone: ${esc(a.phone)}</div>
+   ${addressBlock(a)}</div>
   ${review.confirmed
    ?'<div class="budgetline">✓ Address sahi hai — confirmed by you. Payment is unlocked in your order review.</div>'
    :`<p class="muted" style="margin-top:12px">Check it carefully. The order cannot be placed until you confirm this exact address.</p>
@@ -1116,7 +1115,13 @@ async function showReviewFromCart(dish=null){
  state.previewFromChat=false;showReview(state.preview);
 }
 function addressLine(a){
- return `${a.recipient_name} · ${a.phone} — ${a.address_line}${a.landmark?', near '+a.landmark:''}, ${a.city}`;}
+ return `${a.recipient_name} · ${a.phone} — ${a.address_line}${a.landmark?', near '+a.landmark:''}, ${a.city}${a.pincode?' '+a.pincode:''}`;}
+function addressBlock(a){
+ return `<b>Name:</b> ${esc(a.recipient_name)}<br><b>Address:</b> ${esc(a.address_line)}`
+ +(a.landmark?`<br><b>Landmark:</b> ${esc(a.landmark)}`:'')
+ +`<br><b>City:</b> ${esc(a.city)}`
+ +(a.pincode?`<br><b>Pincode:</b> ${esc(a.pincode)}`:'')
+ +`<br><b>Phone:</b> ${esc(a.phone)}`;}
 async function loadAddresses(){
  try{const out=await api('/api/addresses');state.addresses=out.addresses||[];}catch(e){state.addresses=[];}
  if(!state.addresses.some(a=>a.id===state.selectedAddressId))
@@ -1198,7 +1203,7 @@ function showReview(p){
   box.innerHTML=state.addresses.length?state.addresses.map(a=>
    `<button class="addropt ${a.id===state.selectedAddressId?'on':''}" type="button" data-addr="${esc(a.id)}">
      <span class="radio">✓</span><span><b>${a.recipient_type==='other'?'For someone else':'For me'} · ${esc(a.recipient_name)}</b>
-     <span>${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)} · ${esc(a.phone)}${a.lat!=null?' · location pinned':''}</span></span></button>`).join('')
+     <span>${addressBlock(a)}${a.lat!=null?'<br>Location pinned':''}</span></span></button>`).join('')
    :'';
   box.querySelectorAll('[data-addr]').forEach(b=>b.onclick=()=>{
    state.selectedAddressId=b.dataset.addr;addressTicked=false;
@@ -1328,7 +1333,7 @@ function showTracking(orderId,total,method,items=[],address=null,estimate=null){
   <div class="muted" data-tracketa>${estimate?.distance_km!=null
    ?`${esc(estimate.restaurant_name||'Restaurant')} is ${Number(estimate.distance_km).toFixed(1)} km from the delivery point · arriving in about ${estimate.remaining_eta_min??estimate.eta_min} min${estimate.estimated_delivery_at?' (around '+new Date(estimate.estimated_delivery_at*1000).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+')':''}`
    :'Delivery time updates as your food moves.'}</div>
-  ${address?`<div style="margin-top:10px"><b>Deliver to ${esc(address.recipient_name)}</b><div class="muted">${esc(address.address_line)}${address.landmark?', near '+esc(address.landmark):''}, ${esc(address.city)} · ${esc(address.phone)}</div></div>`:''}
+  ${address?`<div style="margin-top:10px"><b>Deliver to</b><div class="muted" style="line-height:1.55">${addressBlock(address)}</div></div>`:''}
   <div class="timeline">${labels.map((l,i)=>{
    const eta=estimate?.eta_min||35;
    const offsets=[0,Math.max(3,Math.round(eta*.3)),Math.max(6,Math.round(eta*.65)),eta];

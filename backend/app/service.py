@@ -8,7 +8,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from sqlalchemy import select, delete
-from . import guardrails, db, retrieval
+from . import address_chat, guardrails, db, retrieval
 from .seed import build_seed
 from .profiles import Profile
 
@@ -345,7 +345,8 @@ class Store:
     # ---------- saved delivery addresses ----------
     def list_addresses(self, user):
         with self.engine.connect() as conn:
-            return [dict(row) for row in conn.execute(
+            return [address_chat.clean_address(dict(row))
+                    for row in conn.execute(
                 select(db.addresses).where(db.addresses.c.user_id == user['id'])
                 .order_by(db.addresses.c.created_at.desc())).mappings()]
 
@@ -353,9 +354,18 @@ class Store:
         recipient_type = body.get('recipient_type') or 'self'
         name = (body.get('recipient_name') or '').strip()
         phone = re.sub(r'[\s-]', '', (body.get('phone') or '').strip())
-        line = (body.get('address_line') or '').strip()
         landmark = (body.get('landmark') or '').strip()
         city = (body.get('city') or user.get('city') or '').strip()
+        # Never store the raw chat sentence: strip any order request
+        # mixed into it, keep the standard structured address only.
+        cleaned = address_chat.clean_address({
+            'recipient_name': name, 'phone': phone,
+            'address_line': (body.get('address_line') or '').strip(),
+            'landmark': landmark, 'city': city})
+        name, landmark, city = (cleaned['recipient_name'],
+                                cleaned['landmark'], cleaned['city'])
+        line = cleaned['address_line'] + (
+            ' ' + cleaned['pincode'] if cleaned.get('pincode') else '')
         lat, lng = body.get('lat'), body.get('lng')
         if recipient_type not in ('self', 'other'):
             return {'error': 'invalid_address', 'message': 'Choose who this order is for.'}
@@ -396,7 +406,8 @@ class Store:
                        'landmark': landmark, 'confirmed_at': None}
             else:
                 conn.execute(db.addresses.insert().values(**row))
-        return {k: v for k, v in row.items() if k != 'user_id'}
+        return address_chat.clean_address(
+            {k: v for k, v in row.items() if k != 'user_id'})
 
     def confirm_address(self, user, address_id):
         """Human-in-the-loop tick: user reviewed this exact address."""
@@ -434,8 +445,9 @@ class Store:
             row = conn.execute(select(db.addresses).where(
                 db.addresses.c.id == address_id,
                 db.addresses.c.user_id == user['id'])).mappings().one_or_none()
-        return ({k: v for k, v in dict(row).items() if k != 'user_id'}
-                if row else None)
+        return (address_chat.clean_address(
+            {k: v for k, v in dict(row).items() if k != 'user_id'})
+            if row else None)
 
 
 store = Store()
@@ -904,7 +916,8 @@ def _status(order):
 def _order_response(order, status, user=None):
     out = {'order_id': order['id'], 'status': status, 'total': order['total'],
            'items': order['items'],
-           'delivery_address': order.get('delivery_address')}
+           'delivery_address': address_chat.clean_address(
+               order.get('delivery_address'))}
     # Distance/ETA from the drop point (pinned address coords first,
     # then profile location, then city centre) to the restaurant.
     dish = next((store.d_by_id[i['dish_id']] for i in order['items']

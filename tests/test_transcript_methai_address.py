@@ -96,7 +96,7 @@ def test_runtime_address_in_review_asks_only_phone_then_review_card():
         review = done['address_review']
         assert review['missing'] == [] and review['confirmed'] is False
         assert review['address']['phone'] == '9876543210'
-        assert '110076' in review['address']['address_line']
+        assert review['address']['pincode'] == '110076'
         assert 'Address sahi hai' in done['reply']
 
     asyncio.run(scenario())

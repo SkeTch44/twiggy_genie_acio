@@ -437,12 +437,16 @@ _MISSING_ASK = {
 def _address_review_reply(address, hinglish=False, confirmed=False):
     who = ('For someone else' if address.get('recipient_type') == 'other'
            else 'For you')
-    lines = [f"- **{who}: {address.get('recipient_name')}**",
-             f"- {address.get('address_line')}"
-             + (f", near {address['landmark']}"
-                if address.get('landmark') else '')
-             + f", {address.get('city')}",
-             f"- Phone: {address.get('phone')}"]
+    address = address_chat.clean_address(address)
+    lines = [f"- **{who}**",
+             f"- Name: {address.get('recipient_name')}",
+             f"- Address: {address.get('address_line')}"]
+    if address.get('landmark'):
+        lines.append(f"- Landmark: {address['landmark']}")
+    lines.append(f"- City: {address.get('city')}")
+    if address.get('pincode'):
+        lines.append(f"- Pincode: {address['pincode']}")
+    lines.append(f"- Phone: {address.get('phone')}")
     if confirmed:
         head = ('Address confirm ho gaya hai:' if hinglish
                 else 'Address confirmed:')

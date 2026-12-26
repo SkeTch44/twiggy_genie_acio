@@ -545,6 +545,16 @@ house-number + locality words are always an address draft, asking only
 for the missing phone. The no-cap budget default (₹10,00,000) now reads
 "No budget limit set" in review instead of a fake ten-lakh budget.
 
+## 27. Raw chat sentence stored as the delivery address (26 Dec)
+
+"i am live in the 22/413 Aali village sarita vihar i want you to order
+me something like chole bhature under 300, Delhi, phone ..." was stored
+and shown verbatim on tracking. Extraction now strips the live-in
+prefix and the order clause, and one `clean_address` runs on save, list
+and order responses (old raw rows clean on display): Name / Address /
+Landmark / City / Pincode / Phone, structured lines in review, saved
+list, tracking and the chat reply — never the raw query.
+
 ---
 
 ## Known bottlenecks we accepted

@@ -58,6 +58,20 @@ _NAME_PATTERNS = (
     # "ye address pe bhejo: Aman, B-42 ..." — name right after trigger.
     re.compile(r'\b(?:bhejo|bhej do|address)\s*:\s*([A-Z][a-z]{1,30})\s*,'),
 )
+# Order requests mixed into the address sentence are not address:
+# "i am live in the 22/413 Aali village sarita vihar i want you to
+# order me something like chole bhature under 300, Delhi, phone ..."
+_LIVE_PREFIX = re.compile(
+    r'^(?:i\s+am|i\'m|i|main|mein)\s+'
+    r'(?:live|living|stay|staying|reside|rehta|rehti)\s+'
+    r'(?:in|at|mein|me)?\s*(?:the\s+)?', re.I)
+_ORDER_CLAUSE = re.compile(
+    r'\b(?:i\s+want\s+you\s+to\s+order|i\s+want\s+to\s+(?:order|eat)|'
+    r'i\s+want\s+something|please\s+order|pls\s+order|order\s+me|'
+    r'order\s+(?:karo|kar\s+do|karna\s+hai)|'
+    r'something\s+like\b.*?\bunder\s*\d+|mujhe\b.*?\bchahiye)\b.*$',
+    re.I)
+_BUDGET = re.compile(r'\bunder\s*(?:₹|rs\.?)?\s*\d+\b', re.I)
 _TRIGGER_SEGMENT = re.compile(
     r'^(ye|yeh|is|iss)?\s*(address\s*)?(pe|par|mein|me)?\s*'
     r'(bhej do|bhejo|bhej dena|deliver karo|deliver kar do)?$|'
@@ -157,29 +171,33 @@ def _address_line(text, name, phone, landmark, city):
                       + re.escape(landmark), ' ', work, flags=re.I)
     segments = []
     for segment in re.split(r'[,;\n]', work):
-        seg = re.sub(r'\s+', ' ', segment).strip(' :.-')
+        seg = re.sub(r'\s+', ' ', segment).strip(' :.-·')
+        # Drop the order request, keep only where to deliver it.
+        seg = _ORDER_CLAUSE.sub('', seg).strip(' :.-·')
+        seg = _BUDGET.sub('', seg).strip(' :.-·')
+        seg = _LIVE_PREFIX.sub('', seg).strip(' :.-·')
         if not seg:
             continue
         seg = re.sub(r'^(deliver (?:it |this )?to|send it to|ship to)\s+'
                      + (re.escape(name) if name else r'\S+') + r'\b',
-                     '', seg, flags=re.I).strip(' :.-')
+                     '', seg, flags=re.I).strip(' :.-·')
         seg = re.sub(r'^(ye|yeh|is|iss)\s+address\s+(pe|par|mein|me)\s+'
                      r'(bhej do|bhejo|bhej dena)?\s*:?\s*', '', seg,
-                     flags=re.I).strip(' :.-')
+                     flags=re.I).strip(' :.-·')
         seg = re.sub(r'^(mera|meri|my)\s+(address|pata)\s+(hai|he|is)?\s*:?\s*',
-                     '', seg, flags=re.I).strip(' :.-')
+                     '', seg, flags=re.I).strip(' :.-·')
         seg = re.sub(r'\b(mere dost|meri dost|dost|friend|someone else|'
                      + (re.escape(name) if name else r'$^') +
-                     r')\s+ke liye\b', '', seg, flags=re.I).strip(' :.-')
+                     r')\s+ke liye\b', '', seg, flags=re.I).strip(' :.-·')
         seg = re.sub(r'\b(phone|mobile|number|call|contact)\b[:\s]*$',
-                      '', seg, flags=re.I).strip(' :.-')
+                      '', seg, flags=re.I).strip(' :.-·')
         # Typo'd label in front of the real line: "adrss 22/413 ..."
         seg = re.sub(r'^(?:my\s+|mera\s+|meri\s+)?' + _ADDR_WORD
                      + r'\s*(?:is|hai|he)?[:\s]+', '', seg,
-                     flags=re.I).strip(' :.-')
+                     flags=re.I).strip(' :.-·')
         seg = re.sub(r'^(?:my\s+|mera\s+)?(?:phone|mobile|number)\s+'
                      r'(?:is|hai|he)\b[:\s]*', '', seg,
-                     flags=re.I).strip(' :.-')
+                     flags=re.I).strip(' :.-·')
         if not seg or _TRIGGER_SEGMENT.match(seg):
             continue
         if name and seg.casefold() == name.casefold():
@@ -196,9 +214,49 @@ def _address_line(text, name, phone, landmark, city):
         line = re.sub(r'\b' + re.escape(city) + r'\b', '', line,
                       flags=re.I)
     line = re.sub(r'\s*,\s*', ', ', line)
-    line = re.sub(r'\s+', ' ', line).strip(' ,.-')
+    line = re.sub(r'\s+', ' ', line).strip(' ,.-·')
     line = re.sub(r'(,\s*)+', ', ', line).strip(' ,')
     return line
+
+
+def _title_line(line):
+    def word(w):
+        if w.isupper() and len(w) <= 3:  # MG, DLF stay as typed
+            return w
+        return re.sub(r'[A-Za-z]+', lambda m: m.group(0).capitalize(), w)
+    titled = ' '.join(word(w) for w in line.split(' '))
+    # "22/413 Aali Village Sarita Vihar" -> "... Village, Sarita Vihar"
+    return re.sub(r'\b(Village|Gaon)\s+(?=[A-Z])', r'\1, ', titled)
+
+
+def clean_address(address):
+    """Standard structured form of a saved/snapshotted address.
+
+    Old rows may hold the raw chat sentence as the address line; run it
+    back through extraction so display is always Name / Address / City
+    / Phone (plus landmark/pincode when present), never the query.
+    """
+    if not address:
+        return address
+    out = dict(address)
+    name = _clean_name(out.get('recipient_name') or '') \
+        or (out.get('recipient_name') or '').strip()
+    out['recipient_name'] = name
+    line = _address_line(out.get('address_line') or '', name,
+                         out.get('phone') or '',
+                         out.get('landmark') or '',
+                         out.get('city') or '')
+    pin = _PINCODE.search(line)
+    out['pincode'] = pin.group(1) if pin else out.get('pincode', '')
+    if pin:
+        line = re.sub(r'\s+', ' ', line.replace(pin.group(1), ' ')) \
+            .strip(' ,.-·')
+    out['address_line'] = _title_line(line)
+    if out.get('landmark'):
+        out['landmark'] = out['landmark'].strip()
+    if out.get('city'):
+        out['city'] = out['city'].strip().title()
+    return out
 
 
 def parse_address(message, profile=None, draft=None):

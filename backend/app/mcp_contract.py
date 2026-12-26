@@ -134,6 +134,7 @@ class DeliveryAddress(TypedDict):
     address_line: str
     landmark: str
     city: str
+    pincode: NotRequired[str]
     lat: NotRequired[float | None]
     lng: NotRequired[float | None]
     created_at: float
