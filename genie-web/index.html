@@ -892,7 +892,11 @@ function parseAsk(text){
   const m=t.replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim().match(
    new RegExp('^(?:please )?(?:change|set|update|switch) (?:my )?(?:taste|city|location|profile)? ?(?:to )?('+cities+')(?: city)?$'))
    ||t.replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim().match(
-   new RegExp('^(?:meri|mera|my) (?:city|location|taste) ('+cities+')(?: city)? (?:kar do|kardo|set karo)$'));
+   new RegExp('^(?:meri|mera|my) (?:city|location|taste) ('+cities+')(?: city)? (?:kar do|kardo|set karo)$'))
+   ||t.replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim().match(
+   new RegExp('^(?:no |nahi |nahin )?(?:i am|i m|im) (?:in |at )?('+cities+')(?: city)?$'))
+   ||t.replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim().match(
+   new RegExp('^(?:no |nahi )?(?:main|mai|me) ('+cities+') (?:me|mein) (?:hoon|hu|hun|hai)$'));
   return m?m[1][0].toUpperCase()+m[1].slice(1):null;})();
  const cheaper=/\b(cheaper|cheap|sasta|sasti|kam price|less price)\b/.test(t);
  const spicyWala=/\b(spicy|spiecy|teekha|masaledar)\s+(wala|wali)\b/.test(t);
@@ -1678,12 +1682,15 @@ function showTracking(orderId,total,method,items=[],address=null,estimate=null){
   <div class="muted" data-tracketa>${estimate?.distance_km!=null
    ?`${esc(estimate.restaurant_name||'Restaurant')} is ${Number(estimate.distance_km).toFixed(1)} km from the delivery point · arriving in about ${estimate.remaining_eta_min??estimate.eta_min} min${estimate.estimated_delivery_at?' (around '+new Date(estimate.estimated_delivery_at*1000).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+')':''}`
    :'Delivery time updates as your food moves.'}</div>
+  ${estimate?.delivery_partner?`<div style="margin-top:10px"><b>Delivery partner (demo)</b><div class="muted">${esc(estimate.delivery_partner.name)} · ★ ${estimate.delivery_partner.rating} · ${esc(estimate.delivery_partner.vehicle)}</div><button class="pillbtn" data-call-partner type="button" style="margin-top:6px">Call partner (demo)</button></div>`:''}
   ${address?`<div style="margin-top:10px"><b>Deliver to</b><div class="muted" style="line-height:1.55">${addressBlock(address)}</div></div>`:''}
   <div class="timeline">${labels.map((l,i)=>{
    const eta=estimate?.eta_min||35;
    const offsets=[0,Math.max(3,Math.round(eta*.3)),Math.max(6,Math.round(eta*.65)),eta];
    const t=new Date(Date.now()+offsets[i]*60000);
    return `<div class="tl-item ${i===0?'now':''}"><b>${l}</b><span>${i===0?'Just now':'Around '+t.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}</span></div>`;}).join('')}</div></div>`);
+ const callBtn=el.querySelector('[data-call-partner]');
+ if(callBtn)callBtn.onclick=()=>{callBtn.textContent='Calling partner… (demo, simulated)';toast('Demo call — no real call is placed.');};
  const paint=(status,data={})=>{const idx=Math.max(0,steps.indexOf(status));
   const etaEl=el.querySelector('[data-tracketa]');
   if(etaEl&&data.distance_km!=null)etaEl.textContent=

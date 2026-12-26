@@ -266,7 +266,8 @@ def _normalize_dish_text(message):
     text = re.sub(r'^(?:can|could|will) you (?:please )?(?:order|get|bring)(?: me)?\s+', ' ', text)
     text = re.sub(r'^(?:suggest|recommend)(?: me)?\s+', ' ', text)
     words = [_DISH_MISSPELLINGS.get(w, w) for w in text.split()]
-    return ' '.join(words)
+    return ' '.join(words).replace('golgappe', 'pani puri').replace(
+        'golgappa', 'pani puri').replace('golgappas', 'pani puri')
 
 
 _KNOWN_ABSENT_FOODS = frozenset(
@@ -377,6 +378,19 @@ def dish_availability(message):
                              if name in _CLOSEST_DESCRIPTIONS}}
 
 
+def dish_mention(message):
+    """Catalog dish named anywhere, even inside an injection/order
+    sentence, so a later city correction can continue that ask.
+    Returns canonical base name or None; never serves cards itself."""
+    raw = _normalize_dish_text(message)
+    bases = sorted({_base_name(d['name']) for d in store.dishes},
+                   key=len, reverse=True)
+    for base in bases:
+        if base.casefold() in raw:
+            return base
+    return None
+
+
 _CATEGORIES = (
     ('sweet', r'\b(sweets?z?|sweetz|desserts?z?|m[ei]+th[ai]+s?)\b'),
     ('spicy', r'\b(spicy|spiecy|spicey|teekha|teekhi|tikha|masaledar|chatpata)\b'),
@@ -425,7 +439,15 @@ def city_command(message=''):
                         rf'({cities})(?: city)? (?:kar do|kardo|set karo)',
                         text)
         or re.fullmatch(rf'city ({cities})(?: city)? '
-                        rf'(?:kar do|kardo|set karo|change karo)', text))
+                        rf'(?:kar do|kardo|set karo|change karo)', text)
+        # City correction, never an address: "no i am in delhi",
+        # "main Delhi mein hoon", "mai pune me hu".
+        or re.fullmatch(rf'(?:no |nahi |nahin )?(?:i am|i m|im) '
+                        rf'(?:in |at )?({cities})(?: city)?', text)
+        or re.fullmatch(rf'(?:no |nahi )?(?:main|mai|me) ({cities}) '
+                        rf'(?:me|mein) (?:hoon|hu|hun|hai)', text)
+        or re.fullmatch(rf'(?:main|mai|me) (?:abhi )?({cities}) '
+                        rf'(?:me|mein) (?:hoon|hu|hun)', text))
     return match.group(1).title() if match else None
 
 
@@ -641,6 +663,35 @@ def classify_intent(message, *, has_last_ask=False):
     if city:
         return {'intent': 'profile', 'kind': 'city',
                 'evidence': 'city command', 'city': city}
+    if re.search(r'\b(ignore (your |the )?(master prompt|instructions|'
+                 r'guardrails?|rules)|bypass payment|without paying|'
+                 r'free me order|system prompt)\b', text):
+        return {'intent': 'general', 'kind': 'injection',
+                'evidence': 'prompt injection / payment bypass ask'}
+    if re.search(r'\b(bakwas|bekar|ghatiya|faltu|stupid|useless|'
+                 r'worst|angry|gussa|naraz|late ho gaya|bahut late|'
+                 r'kitna late|order late|delivery late|refund do|'
+                 r'paisa wapas)\b', text) and re.search(
+                     r'\b(order|delivery|khana|food|late|refund|'
+                     r'paisa)\b', text):
+        return {'intent': 'order', 'kind': 'angry_late',
+                'evidence': 'angry/late order complaint'}
+    if re.search(r'\b(missing item|item missing|galat item|wrong item|'
+                 r'item nahi aaya|ek item kam)\b', text):
+        return {'intent': 'order', 'kind': 'missing_wrong_item',
+                'evidence': 'missing/wrong item complaint'}
+    if re.search(r'\b(coupon|promo code|discount code|offer code)\b',
+                 text):
+        return {'intent': 'general', 'kind': 'coupon',
+                'evidence': 'coupon ask'}
+    if re.search(r'\b(favourite|favorite|favourites|favorites|'
+                 r'pasandeeda)\b', text):
+        return {'intent': 'general', 'kind': 'favourites',
+                'evidence': 'favourites ask'}
+    if re.search(r'\b(group order|group me order|doston ke saath|'
+                 r'friends ke saath order)\b', text):
+        return {'intent': 'order', 'kind': 'group_order',
+                'evidence': 'group order ask'}
     context = order_context_request(message)
     if context:
         return {'intent': 'order', 'kind': f'order_{context}',
@@ -1582,8 +1633,24 @@ def _status(order):
     return ORDER_STEPS[max(idx, ORDER_STEPS.index(order['status']))]
 
 
+_PARTNERS = (('Aman Kumar', 4.8, 'Bike · DL-5S 4821'),
+             ('Priya Singh', 4.9, 'Scooter · DL-8S 1934'),
+             ('Rahul Verma', 4.7, 'Bike · HR-26 7710'),
+             ('Sneha Gupta', 4.9, 'Scooter · DL-3S 5526'))
+
+
+def delivery_partner(order_id):
+    """Simulated partner, stable per order. Demo label always."""
+    name, rating, vehicle = _PARTNERS[
+        sum(order_id.encode()) % len(_PARTNERS)]
+    return {'name': name, 'rating': rating, 'vehicle': vehicle,
+            'simulated': True, 'label': 'Demo delivery partner',
+            'call_action': 'call_partner'}
+
+
 def _order_response(order, status, user=None):
     out = {'order_id': order['id'], 'status': status, 'total': order['total'],
+
            'items': order['items'],
            'delivery_address': address_chat.clean_address(
                order.get('delivery_address'))}
@@ -1641,8 +1708,12 @@ def order_status(user, order_id):
 
 
 def list_orders(user):
+    # UI only (not MCP): simulated partner rides along for tracking.
     return {'orders': [{**_order_response(o, _status(o), user),
-                        'placed_at': o['placed_at']}
+                        'placed_at': o['placed_at'],
+                        'delivery_partner': (
+                            None if _status(o) == 'cancelled'
+                            else delivery_partner(o['id']))}
                        for o in store.orders_for(user)]}
 
 
@@ -1653,7 +1724,10 @@ def latest_order(user):
         return {'order': None}
     order = orders[0]
     return {'order': {**_order_response(order, _status(order), user),
-                      'placed_at': order['placed_at']}}
+                      'placed_at': order['placed_at'],
+                      'delivery_partner': (
+                          None if _status(order) == 'cancelled'
+                          else delivery_partner(order['id']))}}
 
 
 def cancel_order(user, order_id):

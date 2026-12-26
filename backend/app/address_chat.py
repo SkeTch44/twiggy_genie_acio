@@ -96,6 +96,13 @@ def is_address_message(message=''):
     text = (message or '').strip()
     # Profile/status/food commands mention a city or delivery without
     # being an address; never ask them for a phone number.
+    if re.fullmatch(r'(?i)(?:no |nahi |nahin )?(?:i am|i m|im) '
+                    r'(?:in |at )?(?:delhi|mumbai|bengaluru|hyderabad|'
+                    r'chennai|pune)(?: city)?[.! ]*', text) or re.fullmatch(
+                    r'(?i)(?:no |nahi )?(?:main|mai|me) '
+                    r'(?:delhi|mumbai|bengaluru|hyderabad|chennai|pune) '
+                    r'(?:me|mein) (?:hoon|hu|hun|hai)[.! ]*', text):
+        return False  # city correction, never an address/phone ask
     if re.search(r'\b(change|set|update|switch)\b.*\b(taste|city|'
                  r'location)\b|\bdelivery (partner|boy|rider|person)\b|'
                  r'\b(sweets?|desserts?|methai|mithai|meetha)\b.*'

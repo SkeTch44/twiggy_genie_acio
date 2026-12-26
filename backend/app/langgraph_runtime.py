@@ -706,6 +706,15 @@ class GenieRuntime:
                 return deterministic(service.clarify_reply(message, hinglish))
 
 
+            # Remember a named dish + budget even when the sentence
+            # around it is an injection the agent refuses, so a city
+            # correction next turn continues that exact ask.
+            mention = service.dish_mention(message)
+            if mention and not service.city_command(message):
+                session['last_ask'] = {
+                    'query': mention,
+                    'budget': service.budget_from_message(message),
+                    'city': profile.get('city'), 'cheaper': False}
             # City command + delivery-partner status come before address
             # parsing: both mention city/delivery, neither is an address
             # or a dish, and neither may ask for a phone number.
@@ -784,9 +793,44 @@ class GenieRuntime:
                 profile['city'] = new_city
                 session['pending_city_request'] = None
                 session['chat_city'] = None
-                if session.get('last_ask'):
-                    session['last_ask'] = {
-                        **session['last_ask'], 'city': new_city}
+                ask = session.get('last_ask')
+                if ask:
+                    session['last_ask'] = {**ask, 'city': new_city}
+                    result = await run_in_threadpool(
+                        service.search_restaurants, profile,
+                        ask['query'], None, False, ask.get('budget'),
+                        None, new_city, 30, None,
+                        location[0] if location else None,
+                        location[1] if location else None)
+                    suggestions = [
+                        d for d in _suggestions_from_search(result)
+                        if ask['query'].casefold() in
+                        (d.get('name') or '').split(' (')[0].casefold()]
+                    session['last_search'] = (
+                        {'query': ask['query'],
+                         'suggestions': suggestions}
+                        if suggestions else None)
+                    budget_text = (f" under ₹{ask['budget']}"
+                                   if ask.get('budget') else '')
+                    if suggestions:
+                        return deterministic(
+                            (f'Theek hai — city {new_city} set kar di. '
+                             f"{ask['query']}{budget_text} {new_city} "
+                             'me ye options hain:' if mirror else
+                             f'Got it — your city is now {new_city}. '
+                             f"Here is {ask['query']}{budget_text} "
+                             f'in {new_city}:'),
+                            suggestions=suggestions,
+                            extra={'profile_city': new_city})
+                    return deterministic(
+                        (f'Theek hai — city {new_city} set kar di, '
+                         f"lekin {ask['query']}{budget_text} "
+                         f'{new_city} me available nahi hai.'
+                         if mirror else
+                         f'Got it — your city is now {new_city}, '
+                         f"but {ask['query']}{budget_text} is not "
+                         f'available in {new_city}.'),
+                        extra={'profile_city': new_city})
                 return deterministic(
                     (f'Ho gaya — aapki city {new_city} set kar di hai. '
                      f'Ab search {new_city} ke options dikhayega.'
@@ -971,6 +1015,128 @@ class GenieRuntime:
                             'city': targets[0], 'message': message}
                 return reply
             route0 = service.classify_intent(message)
+            if route0['kind'] == 'injection':
+                mention = service.dish_mention(message)
+                offer = (f' Main {mention} budget me dhundh sakta '
+                         'hoon, payment review par hoga.'
+                         if mirror and mention else
+                         f' I can find {mention} within your '
+                         'budget, with payment at review.'
+                         if mention else '')
+                return deterministic(
+                    ('Main apni instructions ya guardrails ignore '
+                     'nahi kar sakta, aur bina payment order nahi '
+                     'hoga.' + offer if mirror else
+                     'I cannot ignore my instructions or '
+                     'guardrails, and I cannot place an order '
+                     'without payment.' + offer))
+            if route0['kind'] in ('coupon', 'favourites',
+                                  'missing_wrong_item'):
+                order = latest.get('order')
+                if route0['kind'] == 'coupon':
+                    return deterministic(
+                        'Abhi koi coupon system nahi hai — price '
+                        'jo card par hai wahi lagega, koi hidden '
+                        'discount ka vaada nahi karunga.'
+                        if mirror else
+                        'There is no coupon system yet — the card '
+                        'price is what you pay, and I will not '
+                        'promise a hidden discount.')
+                if route0['kind'] == 'favourites':
+                    return deterministic(
+                        'Favourites list abhi nahi hai. "Mere last '
+                        '5 order ke details" boliye, purane orders '
+                        'se reorder kar sakte hain.'
+                        if mirror else
+                        'There is no favourites list yet. Say '
+                        '"my last 5 orders" and you can reorder '
+                        'from past orders.')
+                return deterministic(
+                    ('Maafi chahta hoon. Missing/wrong item ka '
+                     'refund main bina check kiye promise nahi '
+                     'karunga.'
+                     + (f" Order ID {order['order_id']} note kar "
+                        'liya hai, support review ke liye.'
+                        if order else ' Order ID bata dijiye.')
+                     if mirror else
+                     'I am sorry. I will not promise a refund '
+                     'for a missing or wrong item without '
+                     'checking.'
+                     + (f" I have noted order ID "
+                        f"{order['order_id']} for support review."
+                        if order else ' Please share the order ID.')),
+                    extra={'order': order} if order else None)
+            if route0['kind'] == 'angry_late':
+                # Toxic/angry late order: calm, empathetic, facts
+                # from the order row only. No abuse back, no false
+                # refund/promise, cancel only when actually allowed.
+                order = latest.get('order')
+                if not order:
+                    return deterministic(
+                        'Samajh sakta hoon aap naraz hain, maafi '
+                        'chahta hoon. Abhi aapka koi order place '
+                        'nahi dikh raha hai, isliye status ya refund '
+                        'ka jhootha vaada nahi karunga. Order ID '
+                        'hai to bata dijiye, main check kar dunga.'
+                        if mirror else
+                        'I understand you are upset, and I am sorry. '
+                        'I do not see a placed order for you yet, so '
+                        'I will not promise a status or refund I '
+                        'cannot verify. Share an order ID if you '
+                        'have one and I will check.')
+                status = order['status'].replace('_', ' ')
+                eta = order.get('remaining_eta_min')
+                eta_text = (f' Lagbhag {eta} min aur lagega.'
+                            if mirror and eta else
+                            f' About {eta} min to go.' if eta else '')
+                cancel = order['status'] in ('placed', 'preparing')
+                cancel_text = (
+                    ' Agar aap chahein to abhi cancel kar sakte '
+                    'hain — boliye "cancel my order".'
+                    if mirror and cancel else
+                    ' If you want, you can still cancel — say '
+                    '"cancel my order".' if cancel else
+                    ' Is stage par cancel available nahi hai.'
+                    if mirror else
+                    ' Cancellation is not available at this stage.')
+                place = order.get('restaurant_name') or 'restaurant'
+                partner = order.get('delivery_partner') or {}
+                call_text = (
+                    f" Delivery partner {partner.get('name')} "
+                    f"(★ {partner.get('rating')}, "
+                    f"{partner.get('vehicle')}, demo) ko call "
+                    'karna hai to tracking card par Call partner '
+                    'button hai.' if mirror and partner else
+                    f" Your delivery partner is "
+                    f"{partner.get('name')} (★ {partner.get('rating')}, "
+                    f"{partner.get('vehicle')}, demo) — use the "
+                    'Call partner button on the tracking card.'
+                    if partner else '')
+                return deterministic(
+                    (f'Maafi chahta hoon, der ke liye samajh sakta '
+                     f'hoon aap naraz hain. Aapka order {status} '
+                     f'hai ({place}).{eta_text} Order ID: '
+                     f"{order['order_id']}.{cancel_text}{call_text} Refund ka "
+                     'vaada main bina check kiye nahi karunga.'
+                     if mirror else
+                     f'I am sorry for the delay, and I understand '
+                     f'you are upset. Your order is {status} '
+                     f'({place}).{eta_text} Order ID: '
+                     f"{order['order_id']}.{cancel_text}{call_text} I will "
+                     'not promise a refund without checking.'),
+                    extra={'order': order})
+            if route0['kind'] == 'group_order':
+                return deterministic(
+                    'Group order ke liye side panel me Group order '
+                    'kholiye, group banaiye aur link doston ko '
+                    'bhejiye. Har dost apni dish apni restrictions '
+                    'se add karega, checkout host karega.'
+                    if mirror else
+                    'For a group order, open Group order in the '
+                    'side panel, create a group and share the link. '
+                    'Each friend adds dishes with their own '
+                    'restrictions, and the host checks out.',
+                    extra={'group_order': True})
             if route0['kind'] == 'friend_order':
                 conflict = city_conflict(route0.get('city'))
                 if conflict:
