@@ -66,7 +66,7 @@ def test_approval_isolated_single_use_and_invalidated():
     calls = []
     async def turn(token, user, checkpointer, message, **kwargs):
         return {'reply': 'Review order', 'preview': PREVIEW if message == 'preview' else None}
-    async def place(token, cid):
+    async def place(token, cid, address_id=None, payment_method=None):
         calls.append((token, cid))
         return {'order_id': 'ord_1', 'status': 'placed', 'total': 100}
     async def scenario():
@@ -88,7 +88,7 @@ def test_approval_isolated_single_use_and_invalidated():
 
 def test_approval_expired_and_failed_transport_not_retried():
     calls = []
-    async def place(token, cid):
+    async def place(token, cid, address_id=None, payment_method=None):
         calls.append(cid)
         raise TimeoutError
     async def scenario():
@@ -110,7 +110,7 @@ def test_chat_api_uses_runtime_and_explicit_approval(monkeypatch):
     async def chat(token, user, message, location=None, chat_id=None):
         seen.append(('chat', token, user, message))
         return {'reply': 'Review order', 'preview': PREVIEW}
-    async def approve(token, user, cid, address_id=None):
+    async def approve(token, user, cid, address_id=None, payment_method=None):
         seen.append(('approve', token, user, cid))
         return {'order_id': 'ord_1', 'status': 'placed', 'total': 100}
     monkeypatch.setattr(langgraph_runtime.runtime, 'chat', chat)
@@ -124,7 +124,7 @@ def test_chat_api_uses_runtime_and_explicit_approval(monkeypatch):
         assert c.post('/api/genie/approve', headers=h,
                       json={'confirmation_id': 'cfm_a', 'approved': False}).status_code == 422
         assert c.post('/api/genie/approve', headers=h,
-                      json={'confirmation_id': 'cfm_a', 'approved': True, 'address_id': 'addr_test'}).json()['order_id'] == 'ord_1'
+                      json={'confirmation_id': 'cfm_a', 'approved': True, 'address_id': 'addr_test', 'payment_method': 'cod'}).json()['order_id'] == 'ord_1'
         assert seen[0][1:3] == seen[1][1:3] and seen[0][1] == token
 
 

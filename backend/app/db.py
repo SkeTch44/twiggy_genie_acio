@@ -46,12 +46,14 @@ confirmations = Table('confirmations', metadata,
     Column('cart_version', Integer, nullable=False), Column('total', Integer, nullable=False),
     Column('expires_at', Float, nullable=False),
     Column('snapshot_hash', String(64), nullable=True),
-    Column('delivery_address', JSON, nullable=True))
+    Column('delivery_address', JSON, nullable=True),
+    Column('payment_method', String(16), nullable=True))
 orders = Table('orders', metadata,
     Column('id', String, primary_key=True), Column('user_id', ForeignKey('users.id'), nullable=False, index=True),
     Column('items', JSON, nullable=False), Column('total', Integer, nullable=False),
     Column('status', String, nullable=False), Column('placed_at', Float, nullable=False),
     Column('delivery_address', JSON, nullable=True),
+    Column('payment_method', String(16), nullable=True),
     CheckConstraint('total >= 0'))
 
 # Saved delivery addresses: order for yourself or someone else. The order
@@ -171,6 +173,10 @@ def initialize(engine, restaurant_rows, dish_rows):
         if 'confirmed_at' not in addr_cols:
             conn.exec_driver_sql(
                 'ALTER TABLE addresses ADD COLUMN confirmed_at FLOAT')
+        # v7: payment method bound to preview + order (MCP checkout gate).
+        for _t in ('confirmations', 'orders'):
+            if 'payment_method' not in {c['name'] for c in inspect(conn).get_columns(_t)}:
+                conn.exec_driver_sql(f'ALTER TABLE {_t} ADD COLUMN payment_method VARCHAR(16)')
         for table, rows in ((restaurants, restaurant_rows), (dishes, dish_rows)):
             existing = set(conn.execute(select(table.c.id)).scalars())
             missing = [row for row in rows if row['id'] not in existing]

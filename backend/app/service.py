@@ -1642,7 +1642,16 @@ def _resolve_address(user, address_id=None, delivery_address=None):
     return None, None
 
 
-def preview_order(user, address_id=None, delivery_address=None):
+PAYMENT_METHODS = ('cod', 'demo_qr')
+
+
+def preview_order(user, address_id=None, delivery_address=None,
+                  payment_method=None):
+    if payment_method is not None and payment_method not in PAYMENT_METHODS:
+        return {'error': 'payment_method_invalid',
+                'message': 'Ask the user to choose payment: cod '
+                           '(Cash on Delivery) or demo_qr, then '
+                           'preview again with payment_method.'}
     # Resolve (and maybe save) the address before the cart transaction:
     # a nested write inside it locks SQLite.
     address, addr_error = _resolve_address(user, address_id,
@@ -1656,7 +1665,7 @@ def preview_order(user, address_id=None, delivery_address=None):
             return error
         cid = 'cfm_' + secrets.token_urlsafe(24)
         conn.execute(delete(db.confirmations).where(db.confirmations.c.user_id == user['id']))
-        conn.execute(db.confirmations.insert().values(id=cid, user_id=user['id'], cart_version=cart['version'], total=result['total'], expires_at=time.time() + 300, snapshot_hash=_snapshot({**result, 'address_id': (address or {}).get('id')}), delivery_address=address))
+        conn.execute(db.confirmations.insert().values(id=cid, user_id=user['id'], cart_version=cart['version'], total=result['total'], expires_at=time.time() + 300, snapshot_hash=_snapshot({**result, 'address_id': (address or {}).get('id'), 'payment_method': payment_method}), delivery_address=address, payment_method=payment_method))
         restaurant = store.r_by_id.get(cart['restaurant_id']) or {}
         prep = max((store.d_by_id[i]['prep_minutes']
                     for i in cart['items'] if i in store.d_by_id), default=0)
@@ -1673,14 +1682,23 @@ def preview_order(user, address_id=None, delivery_address=None):
                 'delivery_address': address,
                 'saved_addresses': saved_addresses,
                 'address_required': address is None,
+                'payment_method': payment_method,
+                'payment_required': payment_method is None,
+                'payment_methods': list(PAYMENT_METHODS),
                 **estimate}
 
 
 def place_order(user, confirmation_id, address_id=None,
-                require_address=False, delivery_address=None):
-    # UI orders must name a saved delivery address (self or someone else).
-    # The MCP tool keeps its original contract and may omit it; evaluators'
-    # place_order calls are unchanged.
+                require_address=False, delivery_address=None,
+                payment_method=None, require_checkout=False):
+    # MCP checkout (require_checkout): address AND payment method are
+    # mandatory in code — an external agent that forgets to ask can
+    # never place an address-less, payment-less order. UI approval
+    # passes its confirmed address + chosen payment the same way.
+    if payment_method is not None and payment_method not in PAYMENT_METHODS:
+        return {'error': 'payment_method_invalid',
+                'message': 'Ask the user to choose payment: cod '
+                           '(Cash on Delivery) or demo_qr.'}
     address, addr_error = _resolve_address(user, address_id,
                                            delivery_address)
     if addr_error:
@@ -1718,18 +1736,39 @@ def place_order(user, confirmation_id, address_id=None,
                                'Preview again with address_id or '
                                'delivery_address so the user approves the '
                                'exact address, then place.'}
+        preview_payment = conf['payment_method']
+        if preview_payment and payment_method and \
+                payment_method != preview_payment:
+            return {'error': 'payment_changed',
+                    'message': 'Payment method changed since preview. '
+                               'Preview again with the new '
+                               'payment_method, then place.'}
+        payment_method = payment_method or preview_payment
+        if require_checkout and not address:
+            return {'error': 'address_required',
+                    'message': 'Ask the user for their delivery '
+                               'address (name, phone, address line, '
+                               'city), preview again with it, show '
+                               'the exact address, then place after '
+                               'they approve.'}
+        if require_checkout and not payment_method:
+            return {'error': 'payment_required',
+                    'message': 'Ask the user how they will pay: cod '
+                               '(Cash on Delivery) or demo_qr. '
+                               'Preview again with payment_method, '
+                               'then place after they approve.'}
         result, error = _validate_cart(user, conn, cart)
         if error:
             return error
-        if result['total'] != conf['total'] or _snapshot({**result, 'address_id': (preview_address or {}).get('id')}) != conf['snapshot_hash']:
+        if result['total'] != conf['total'] or _snapshot({**result, 'address_id': (preview_address or {}).get('id'), 'payment_method': preview_payment}) != conf['snapshot_hash']:
             return {'error': 'cart_changed', 'message': 'Preview the current cart again.'}
         oid = 'ord_' + uuid.uuid4().hex
-        conn.execute(db.orders.insert().values(id=oid, user_id=user['id'], items=result['items'], total=result['total'], status='placed', placed_at=time.time(), delivery_address=address))
+        conn.execute(db.orders.insert().values(id=oid, user_id=user['id'], items=result['items'], total=result['total'], status='placed', placed_at=time.time(), delivery_address=address, payment_method=payment_method))
         conn.execute(delete(db.confirmations).where(db.confirmations.c.id == confirmation_id))
         conn.execute(db.carts.update().where(db.carts.c.user_id == user['id']).values(items={}, restaurant_id=None, version=cart['version'] + 1))
         placed = {'id': oid, 'items': result['items'],
                   'total': result['total'], 'placed_at': time.time(),
-                  'delivery_address': address}
+                  'delivery_address': address, 'payment_method': payment_method}
         response = _order_response(placed, 'placed', user)
         response.pop('items', None)  # place_order contract has no items
     # Per-order taste ends with the order it was stated for.
@@ -1765,7 +1804,8 @@ def _order_response(order, status, user=None):
 
            'items': order['items'],
            'delivery_address': address_chat.clean_address(
-               order.get('delivery_address'))}
+               order.get('delivery_address')),
+           'payment_method': order.get('payment_method')}
     # Distance/ETA from the drop point (pinned address coords first,
     # then profile location, then city centre) to the restaurant.
     dish = next((store.d_by_id[i['dish_id']] for i in order['items']

@@ -1732,9 +1732,9 @@ async function placeOrder(method,reviewEl){
   setStatus('Placing your order…');
   let out;
   if(state.previewFromChat)
-   out=await api('/api/genie/approve',{method:'POST',body:JSON.stringify({confirmation_id:state.preview.confirmation_id,approved:true,address_id:state.selectedAddressId})});
+   out=await api('/api/genie/approve',{method:'POST',body:JSON.stringify({confirmation_id:state.preview.confirmation_id,approved:true,address_id:state.selectedAddressId,payment_method:method==='qr'?'demo_qr':'cod'})});
   else
-   out=await api('/api/orders/place?confirmation_id='+encodeURIComponent(state.preview.confirmation_id)+'&address_id='+encodeURIComponent(state.selectedAddressId),{method:'POST'});
+   out=await api('/api/orders/place?confirmation_id='+encodeURIComponent(state.preview.confirmation_id)+'&address_id='+encodeURIComponent(state.selectedAddressId)+'&payment_method='+(method==='qr'?'demo_qr':'cod'),{method:'POST'});
   clearStatus();
   if(out.error){addMsg('genie',humanReason(out.message||'The order did not go through. Your plate is unchanged.'));return;}
   const total=out.total??state.preview.total;

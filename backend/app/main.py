@@ -70,6 +70,7 @@ class ApprovalIn(BaseModel):
     confirmation_id: str = Field(min_length=1, max_length=128)
     approved: Literal[True]
     address_id: str | None = Field(default=None, max_length=128)
+    payment_method: Literal['cod', 'demo_qr'] | None = None
 
 
 class AddressIn(BaseModel):
@@ -373,11 +374,14 @@ def update_address(address_id: str, body: AddressIn,
 
 @app.post("/api/orders/place")
 def place(confirmation_id: str, address_id: str | None = None,
+          payment_method: Literal['cod', 'demo_qr'] | None = None,
           authorization: str | None = Header(None)):
     # UI placement requires a saved delivery address; the MCP place_order
     # tool contract is unchanged for external clients/evaluators.
     return service.place_order(_auth(authorization), confirmation_id,
-                               address_id=address_id, require_address=True)
+                               address_id=address_id, require_address=True,
+                               payment_method=payment_method,
+                               require_checkout=True)
 
 
 @app.get("/api/orders")
@@ -480,8 +484,12 @@ async def genie_approve(body: ApprovalIn, authorization: str | None = Header(Non
     if not body.address_id:
         return {'error': 'address_required',
                 'message': 'Add a delivery address before placing the order.'}
+    if not body.payment_method:
+        return {'error': 'payment_required',
+                'message': 'Choose payment first: Cash on Delivery '
+                           'or demo QR.'}
     try:
-        return await langgraph_runtime.runtime.approve(authorization[7:].strip(), user['id'], body.confirmation_id, address_id=body.address_id)
+        return await langgraph_runtime.runtime.approve(authorization[7:].strip(), user['id'], body.confirmation_id, address_id=body.address_id, payment_method=body.payment_method)
     except Exception as exc:
         logging.getLogger(__name__).warning("Approval failed: %s", type(exc).__name__)
         raise HTTPException(502, "Order outcome uncertain. Check your order status before retrying.") from None

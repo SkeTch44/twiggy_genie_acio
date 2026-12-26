@@ -106,12 +106,13 @@ def preview_order(address_id: Id | None = None,
                   address_line: Text | None = None,
                   city: Text | None = None,
                   landmark: Text | None = None,
-                  recipient_type: Literal['self', 'other'] | None = None) -> ToolResult:
-    """Validate and preview the cart, issuing an expiring confirmation ID bound to the delivery address. Does not place an order. Ask the user for their delivery address (name, phone, address line, city) and pass it here, or pass address_id from saved_addresses in a previous preview. The response includes delivery_address, saved_addresses and address_required; show the exact address to the user and only place after they approve it."""
+                  recipient_type: Literal['self', 'other'] | None = None,
+                  payment_method: Literal['cod', 'demo_qr'] | None = None) -> ToolResult:
+    """Validate and preview the cart, issuing an expiring confirmation ID bound to the delivery address. Does not place an order. Ask the user for their delivery address (name, phone, address line, city) and pass it here, or pass address_id from saved_addresses in a previous preview. The response includes delivery_address, saved_addresses and address_required; show the exact address to the user and only place after they approve it. Also ASK the user how they will pay (cod = Cash on Delivery, demo_qr = demo QR) and pass payment_method; address_required/payment_required in the response mean you must ask before placing — place_order is blocked in code until both are given."""
     return _result('preview_order', service.preview_order(
         _user(), address_id,
         _address_arg(recipient_name, phone, address_line, city, landmark,
-                     recipient_type)))
+                     recipient_type), payment_method=payment_method))
 
 
 @mcp.tool(output_schema=output_schema('place_order'))
@@ -121,12 +122,14 @@ def place_order(confirmation_id: Id, address_id: Id | None = None,
                 address_line: Text | None = None,
                 city: Text | None = None,
                 landmark: Text | None = None,
-                recipient_type: Literal['self', 'other'] | None = None) -> ToolResult:
-    """Place an order after explicit user approval of the preview (items, total and exact delivery address) with a fresh, single-use confirmation ID. The address must match the preview; if the user gives or changes an address, preview again first."""
+                recipient_type: Literal['self', 'other'] | None = None,
+                payment_method: Literal['cod', 'demo_qr'] | None = None) -> ToolResult:
+    """Place an order after explicit user approval of the preview (items, total and exact delivery address) with a fresh, single-use confirmation ID. The address must match the preview; if the user gives or changes an address, preview again first. Address AND payment method are mandatory: if you have not asked the user for both, ask now and preview again — the server blocks placement without them."""
     return _result('place_order', service.place_order(
         _user(), confirmation_id, address_id=address_id,
         delivery_address=_address_arg(recipient_name, phone, address_line,
-                                      city, landmark, recipient_type)))
+                                      city, landmark, recipient_type),
+        payment_method=payment_method, require_checkout=True))
 
 
 @mcp.tool(output_schema=output_schema('order_status'))

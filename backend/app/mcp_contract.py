@@ -144,6 +144,9 @@ class Preview(Cart):
     delivery_address: NotRequired[DeliveryAddress | None]
     saved_addresses: NotRequired[list[DeliveryAddress]]
     address_required: NotRequired[bool]
+    payment_method: NotRequired[str | None]
+    payment_required: NotRequired[bool]
+    payment_methods: NotRequired[list[str]]
 
 
 class Order(TypedDict):
@@ -152,6 +155,7 @@ class Order(TypedDict):
     status: Literal['placed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']
     total: int
     delivery_address: NotRequired[DeliveryAddress | None]
+    payment_method: NotRequired[str | None]
     restaurant_id: NotRequired[str]
     restaurant_name: NotRequired[str]
     distance_km: NotRequired[float]

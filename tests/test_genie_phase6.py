@@ -46,7 +46,7 @@ def test_approval_and_memory_survive_runtime_recreation():
     async def turn(token, uid, checkpointer, message, *, emit, memory):
         seen.append(memory)
         return {'reply': 'Review order', 'preview': preview() if message == 'checkout' else None}
-    async def place(token, cid):
+    async def place(token, cid, address_id=None, payment_method=None):
         return {'order_id': 'ord_test', 'status': 'placed', 'total': 100}
     async def scenario():
         a = langgraph_runtime.GenieRuntime(checkpointer=object(), run_turn=turn, place=place)
@@ -68,7 +68,7 @@ def test_approval_and_memory_survive_runtime_recreation():
 
 def test_failed_order_does_not_create_memory():
     token, uid = user()
-    async def place(token, cid):
+    async def place(token, cid, address_id=None, payment_method=None):
         return {'error': 'cart_changed'}
     async def scenario():
         rt = langgraph_runtime.GenieRuntime(checkpointer=object(), place=place)

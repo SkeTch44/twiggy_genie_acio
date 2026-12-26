@@ -339,12 +339,18 @@ async def run_langgraph_turn(token, user_id, checkpointer, message, *,
         return out
 
 
-async def place_via_mcp(token, confirmation_id):
+async def place_via_mcp(token, confirmation_id, address_id=None,
+                        payment_method=None):
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
     url, _, headers = connection_settings(token)
     async with Client(StreamableHttpTransport(url=url, headers=headers)) as client:
-        result = await client.call_tool('place_order', {'confirmation_id': confirmation_id})
+        args = {'confirmation_id': confirmation_id}
+        if address_id:
+            args['address_id'] = address_id
+        if payment_method:
+            args['payment_method'] = payment_method
+        result = await client.call_tool('place_order', args)
         data = validate_output('place_order', result.structured_content)
         return data
 
@@ -864,6 +870,51 @@ class GenieRuntime:
                     extra={'order': order})
 
 
+            if re.search(r'\b(add|give|share)\b[^.?!]{0,24}\baddress\b'
+                         r'|address add (karo|kar do|kr do|karna hai)'
+                         r'|\b(update|change) (the |my )?address now\b', text):
+                # "Can u add address now": empathetic, context-aware —
+                # attach to the current order if still placed/preparing,
+                # else save for the next order. Never craving clarify.
+                order = latest.get('order')
+                session['awaiting_address_order'] = (
+                    order['order_id'] if order else None)
+                can_attach = bool(order) and order['status'] in (
+                    'placed', 'preparing')
+                session['awaiting_address_attach'] = can_attach
+                if can_attach:
+                    reply = ('Bilkul, sorry address pehle nahi poochha '
+                             'gaya. Apna pura address bata dijiye — naam, '
+                             'phone, ghar/locality, city — main is order '
+                             f"({order['order_id']}) par laga dunga, phir "
+                             'aapko confirm karna hoga.' if mirror else
+                             'Of course — sorry the address was not asked '
+                             'before. Share your full address (name, '
+                             'phone, house/locality, city) and I will '
+                             f"attach it to this order ({order['order_id']}) "
+                             'for you to confirm.')
+                elif order:
+                    reply = ('Sorry address pehle nahi poochha gaya. '
+                             'Ye order nikal chuka hai, is par address '
+                             'nahi badal sakta — lekin pura address bata '
+                             'dijiye, main next order ke liye save kar '
+                             'dunga.' if mirror else
+                             'Sorry the address was not asked before. '
+                             'This order is already on its way, so its '
+                             'address cannot change — but share your full '
+                             'address and I will save it for your next '
+                             'order.')
+                else:
+                    reply = ('Bilkul, apna pura address bata dijiye — '
+                             'naam, phone, ghar/locality, city — main '
+                             'save kar dunga.' if mirror else
+                             'Of course — share your full address (name, '
+                             'phone, house/locality, city) and I will '
+                             'save it.')
+                return deterministic(reply, extra={
+                    'address_request': {
+                        'order_id': order['order_id'] if order else None,
+                        'can_attach': can_attach}})
             context_kind = service.order_context_request(message)
             if context_kind:
                 # "Preview the order in Genie again" / "have you
@@ -1167,6 +1218,24 @@ class GenieRuntime:
                         {'id': user_id}, pending_id)
                     if 'error' not in confirmed:
                         session['pending_address_draft'] = None
+                        attach_id = session.pop(
+                            'awaiting_address_order', None)
+                        if attach_id and session.pop(
+                                'awaiting_address_attach', False):
+                            await run_in_threadpool(
+                                service.attach_delivery_address,
+                                {'id': user_id}, attach_id, pending_id)
+                            return deterministic(
+                                ('Address confirm ho gaya aur order '
+                                 f'{attach_id} par lag gaya. Delivery '
+                                 'wahi hogi.' if hinglish else
+                                 'Address confirmed and attached to '
+                                 f'order {attach_id}. That is where it '
+                                 'will be delivered.'),
+                                extra={'address_review': {
+                                    'address': confirmed,
+                                    'confirmed': True, 'missing': [],
+                                    'attached_order_id': attach_id}})
                         return deterministic(
                             _address_review_reply(confirmed, hinglish,
                                                   confirmed=True),
@@ -1707,7 +1776,7 @@ class GenieRuntime:
             return finish(out)
 
     async def approve(self, token, user_id, confirmation_id,
-                      address_id=None):
+                      address_id=None, payment_method=None):
         async with self.lock(user_id):
             # The API layer requires a saved delivery address for UI
             # approval; validate it before consuming the confirmation.
@@ -1728,7 +1797,7 @@ class GenieRuntime:
             preview = await run_in_threadpool(self.state.consume, user_id, confirmation_id)
             if preview is None:
                 return {'error': 'approval_required', 'message': 'Preview the order in Genie again.'}
-            order = validate_output('place_order', await asyncio.wait_for(self.place(token, confirmation_id), 30))
+            order = validate_output('place_order', await asyncio.wait_for(self.place(token, confirmation_id, address_id, payment_method), 30))
             if 'order_id' in order and address_id:
                 attached = await run_in_threadpool(
                     service.attach_delivery_address, user,
