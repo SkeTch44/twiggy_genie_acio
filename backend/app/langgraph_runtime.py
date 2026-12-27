@@ -681,6 +681,21 @@ class GenieRuntime:
                 'recent_turns': [], 'last_search': None, 'cart': None,
                 'language': None, 'last_category': None, 'last_ask': None,
                 'blocked_sweets': []})
+            if chat_id and session.get('chat_id') not in (None, chat_id):
+                # Conversational context belongs to a chat, not the
+                # account: a new chat must not inherit the previous
+                # chat's ask/budget/city/friend/exclusions/step.
+                # Cart, orders and profile live in the DB and are
+                # untouched. (Live retest 27 Dec: stale per-user
+                # session leaked into a fresh chat.)
+                session = {
+                    'recent_turns': [], 'last_search': None,
+                    'cart': None, 'language': session.get('language'),
+                    'last_category': None, 'last_ask': None,
+                    'blocked_sweets': []}
+                self.session_state[user_id] = session
+            if chat_id:
+                session['chat_id'] = chat_id
             language = detect_language(message)
             hinglish = language == 'hinglish'
             text = message.casefold().strip(' ?.!\n')
@@ -1812,8 +1827,14 @@ class GenieRuntime:
             # repeat a generic gallery as if it were that dish.
             # Modifier-only follow-ups ("in Chennai", "under 100") are
             # not dish names; they merge into the previous ask below.
-            availability = (None if _modifier_only(message)
-                            else service.dish_availability(message))
+            # Negation/nutrition sentences never reach the
+            # absent-dish fallback, whatever the session holds:
+            # their deterministic handlers above/elsewhere own them.
+            availability = (
+                None if _modifier_only(message)
+                or service.negative_query(message)
+                or service.calorie_cap_from_message(message)
+                else service.dish_availability(message))
             if availability:
                 query = (availability['query'] if availability['available']
                          else availability['closest_query'])

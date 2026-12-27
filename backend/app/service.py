@@ -289,6 +289,13 @@ def dish_availability(message):
     if re.search(r'\b\d{1,4}\s*/\s*\d{1,4}\b', message or ''):
         return None  # house number = address, never a dish
     raw = _normalize_dish_text(message)
+    if negative_query(message) or calorie_cap_from_message(message):
+        # A negation ("nahi chahiye spicy") or a nutrition ask
+        # ("protein wala khana, 500 calorie ke andar") is never a
+        # named dish. Refuse here, at the detector, so no caller
+        # ordering or stale session context can turn either into
+        # "X is not on the menu here. Closest available: ...".
+        return None
     if re.search(r'\b(order for|for my fr(?:iend|ind)|meri dost|mere dost|dost ke liye|she lives|he lives|lives in)\b', raw):
         return None  # recipient context, not a dish name
     if not raw or raw.split()[0] in ('what', 'who', 'how', 'why', 'when'):

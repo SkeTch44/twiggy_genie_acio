@@ -110,7 +110,11 @@ def health():
             "voice_configured": bool(
                 os.environ.get('GROQ_WHISPER_API_KEY', '').strip()
                 or os.environ.get('GROQ_API_KEY', '').strip()),
-            "langsmith_configured": harness.langsmith_configured()}
+            "langsmith_configured": harness.langsmith_configured(),
+            # Which commit is actually serving: health OK alone
+            # does not prove a fresh deploy replaced the old code.
+            "commit": (os.environ.get('RENDER_GIT_COMMIT', '')
+                       .strip()[:12] or None)}
 
 
 @app.get("/api/mcp-token")
