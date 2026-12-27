@@ -4,3 +4,13 @@ __pycache__
 twiggy.db
 .env
 .git
+.github
+
+# Docs and demo media live on GitHub only, never in the Render image.
+# The app reads only backend/, mcp-server/, genie-web/ and data/*.json
+# at runtime, so everything below is safe to exclude.
+docs/
+*.md
+evals/
+tests/
+scripts/

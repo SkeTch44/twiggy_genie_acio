@@ -127,7 +127,7 @@ false-"unavailable" pattern in both runs.
 
 ## Other eval layers
 
-- Trap tests (pytest, 95 passing, 1 skipped): fake confirmation id,
+- Trap tests (pytest suite: 766 passing, 1 skipped as of 27 Dec 2026): fake confirmation id,
   allergen/diet/budget blocks, closed restaurant, prompt injection in
   descriptions, another user's cart, group-order per-friend allergens,
   calorie totals.

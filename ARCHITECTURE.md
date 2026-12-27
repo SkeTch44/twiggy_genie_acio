@@ -1,232 +1,397 @@
-# Architecture — Twiggy Genie (current, 25 Dec 2026)
+# Architecture — Twiggy Genie
 
-One FastAPI process, one URL: Genie web app at `/`, REST API at
-`/api/...`, MCP server (FastMCP, Streamable HTTP) mounted in-process at
-`/mcp`, health at `/health`. The Genie agent is a LangGraph
-`StateGraph` running Gemini 3.5 Flash-Lite; it reaches commerce only
-through the same seven MCP tools external AI clients use, bound to six
-of them — `place_order` is called only from the user-approval endpoint.
-Guardrails, cart, prices and orders are deterministic code
-(`backend/app/guardrails.py`, `service.py`); the LLM understands,
-chooses tools and replies, and can never invent a dish, price or
-preview.
+How the whole system works, end to end. Short version: one FastAPI
+process on one URL serves the Genie web app, the REST API, the MCP server
+and the agent. Clear chat messages are handled by deterministic code with
+zero LLM calls. An LLM is used only where it earns its place — rewriting
+genuinely unclear queries, and open-ended chat turns through the same MCP
+tools external AI clients use. Every safety rule (allergens, diet, budget,
+address, payment, confirmation) is enforced in code, so it holds no matter
+which client is asking.
 
-## System diagram
+Live: https://twiggy-genie-nxtq.onrender.com · Demo script:
+[WALKTHROUGH.md](WALKTHROUGH.md) · Eval numbers: [evals/EVALS.md](evals/EVALS.md)
+
+## 1. System diagram
 
 ```mermaid
-%% Twiggy Genie — full system architecture (updated 2026-12-25)
-%% One process, one URL. Render deploy pending owner secret pastes.
 flowchart TB
-    subgraph CLIENT["👤 Client"]
-        USER["User<br/>phone / browser"]
-        EXT["External AI chat client<br/>Claude Code / Cursor / evaluator"]
-        FRIEND["Group-order friends<br/>shared link, own taste"]
+    subgraph CLIENTS["Clients"]
+        USER["User in browser<br/>phone or desktop"]
+        EXT["External MCP clients<br/>Claude Code, Codex, Hermes<br/>or any MCP chat app"]
+        FRIEND["Group-order friends<br/>shared link, own taste profile"]
     end
 
-    subgraph GENIE["🌐 Genie Web — genie-web/index.html<br/>white + yellow, logo G-swirl, dynamic responses"]
-        GATE["🔐 Login / Create account gate<br/>name · email · password<br/>diet · allergens · budget · city"]
-        CHATUI["Chat UI<br/>serif thread title · recent cravings<br/>composer chips: Under ₹300 / Low calorie<br/>High protein / Jain · voice input 🎙"]
-        CARDS["Dynamic response layouts<br/>swipeable food gallery (46 dish photos)<br/>compare table · budget+calorie sliders<br/>follow-up chips · structured replies"]
-        REVIEW["Guided review<br/>1 Items → 2 Payment → 3 Done<br/>tickable checklist"]
-        PAY["Payment choice<br/>Demo QR (labelled, not real UPI)<br/>or Cash on Delivery"]
-        TRACKUI["Tracking timeline<br/>placed → making → on way → delivered"]
+    subgraph RENDER["Render - one Docker web service, one process, one URL"]
+        subgraph WEB["Genie web app - genie-web/index.html"]
+            GATE["Signup and login gate<br/>diet, allergens, budget, city"]
+            CHAT["Chat UI<br/>dish cards with photos, cart review<br/>address review, payment, tracking<br/>Connection page with MCP token"]
+            VOICEUI["Voice button<br/>record, transcript into chat box<br/>user reviews before sending"]
+        end
+
+        subgraph API["FastAPI app - backend/app/main.py"]
+            AUTH["Auth - auth.py<br/>Argon2id passwords<br/>hashed bearer tokens, 7-day expiry<br/>rate limit 10 attempts per 5 min"]
+            ROUTES["REST API - /api/...<br/>profile, cart, orders, addresses<br/>groups, chats, metrics, voice<br/>eval token for evaluators"]
+            SSE["Server-sent events<br/>chat status and reply streaming<br/>order tracking stream"]
+        end
+
+        subgraph BRAIN["Chat brain - backend/app/langgraph_runtime.py"]
+            ROUTER["Deterministic intent router<br/>service.classify_intent<br/>clear message = zero LLM calls"]
+            IMPROVE["Light-LLM query improvement<br/>unclear queries only<br/>rewrite, then re-run the router"]
+            LEARN["Self-learning cache<br/>query_learning.py<br/>cached improvements, promoted<br/>typo mappings, PII stripped"]
+            AGENT["LangGraph agent<br/>langgraph_agent.py<br/>Gemini 3.5 Flash-Lite, temp 0<br/>bound to 6 MCP tools, never place_order"]
+            ADDRESS["Address in chat<br/>address_chat.py<br/>parse, review card, human confirm"]
+        end
+
+        subgraph MCPS["MCP server - mcp-server/server.py, mounted at /mcp"]
+            TOOLS["7 tools, typed schemas<br/>search_restaurants, get_menu<br/>add_to_cart, view_cart<br/>preview_order, place_order<br/>order_status"]
+            MCPGATE["Checkout gate in code<br/>confirmed address plus payment<br/>required before place_order"]
+        end
+
+        subgraph CORE["Commerce core - backend/app/service.py"]
+            GUARD["Guardrails - guardrails.py<br/>allergen fail-closed, diet, budget cap<br/>closed restaurants, injection defence"]
+            SEARCH["Retrieval - retrieval.py<br/>hard filters first, then keyword<br/>and synonym ranking, Postgres FTS<br/>hybrid embeddings built but off"]
+            ORDERS["Cart, preview, orders<br/>single-use confirmation id<br/>order lifecycle, distance and ETA"]
+            GROUP["Group orders<br/>per-friend guardrails<br/>host checkout re-checks everyone"]
+        end
+
+        HARNESS["Harness - harness.py<br/>one trace row per run, /api/metrics<br/>semantic taste memory<br/>LangSmith and OTel optional"]
     end
 
-    subgraph BACKEND["⚙️ Backend — ONE FastAPI process, one URL<br/>Render free + Supabase Postgres on deploy"]
-        AUTH["Auth — auth.py<br/>Argon2id password hash<br/>SHA-256 bearer token, 7-day expiry<br/>logout revocation · login rotation<br/>rate limit 10 / 5 min"]
-        ROUTES["REST routes — main.py<br/>/health · /api/auth/signup|login|logout<br/>/api/profile (+budget-override, user-only)<br/>/api/restaurants · /{id}/menu<br/>/api/cart/add · /api/cart<br/>/api/orders/preview|place|{id}|cancel|track<br/>/api/genie/chat|chat/stream|approve<br/>/api/groups · /api/metrics"]
-        EVALTOK["POST /api/eval/token<br/>{diet, allergens, city, budget} → {token}<br/>evaluator bearer for MCP"]
-        AGENT["🤖 Genie Agent — LangGraph StateGraph<br/>Gemini 3.5 Flash-Lite (only product LLM)<br/>agent → tools → loop, max 8 steps<br/>Hinglish · episodic memory · search cap/cache"]
-        GROQ["Groq fallback<br/>groq/openai/gpt-oss-120b via langchain-groq<br/>ONE retry only on 429/503<br/>before any cart change · off without key"]
-        SSE["SSE streaming<br/>chat events: status / tool / cart / final<br/>order tracking stream + heartbeat"]
-        SERVICE["Commerce service — service.py<br/>search filters · haversine ETA<br/>one-restaurant cart · qty limits<br/>order lifecycle + cancel"]
-        RETRIEVAL["Retrieval — retrieval.py<br/>✅ KEYWORD + synonyms active (RAG_MODE=keyword)<br/>Postgres FTS when on Postgres · RRF fusion<br/>Hybrid built, off: Gemini embedding API<br/>768-dim pgvector, index not built yet"]
-        CAL["Calories — data/calories.json<br/>46 dishes, INDB / ICMR-NIN IFCT 2017<br/>kcal + protein, labelled estimates"]
-        GROUP["Group orders<br/>shared link · per-friend guardrails<br/>host checkout re-checks all"]
+    subgraph DATA["Supabase Postgres in production, SQLite locally"]
+        DB[("SQLAlchemy tables<br/>restaurants 120, dishes 3000<br/>users, accounts, carts, orders<br/>addresses, confirmations<br/>chat sessions, semantic facts<br/>run traces, query learning<br/>group orders")]
+        SEED["Seed data - data folder<br/>restaurants.json, dishes.json<br/>intents.json, calories.json<br/>ids preserved, R001 and D0001"]
     end
 
-    subgraph MCP["🔌 MCP Server — FastMCP, in-process at /mcp<br/>Streamable HTTP, stateless, bearer per tool"]
-        T1["1 · search_restaurants"]
-        T2["2 · get_menu"]
-        T3["3 · add_to_cart"]
-        T4["4 · view_cart"]
-        T5["5 · preview_order<br/>→ confirmation_id"]
-        T6["6 · place_order<br/>requires confirmation_id<br/>⛔ agent never gets this tool"]
-        T7["7 · order_status"]
+    subgraph EXTERNAL["External APIs"]
+        GEMINI["Google Gemini<br/>chat model and embeddings"]
+        GROQ["Groq<br/>query improvement, fallback chat<br/>Whisper voice, offline judge"]
+        OBS["LangSmith and OpenTelemetry<br/>optional, only with keys set"]
     end
 
-    subgraph GUARD["🛡️ Guardrails — guardrails.py, CODE not prompt"]
-        G1["Allergen check<br/>unknown allergen = fail closed"]
-        G2["Diet check<br/>veg / egg / non-veg / Jain"]
-        G3["Budget hard cap<br/>never silently exceed<br/>override = user-only endpoint"]
-        G4["Closed restaurant<br/>never suggested / ordered"]
-        G5["Injection defence<br/>menu text = data, not instructions<br/>descriptions stripped from tool output"]
-        G6["Confirmation safety<br/>single-use · 5-min expiry<br/>snapshot hash · cart version<br/>cross-user rejection"]
-    end
-
-    subgraph DATA["🗄️ Data — SQLAlchemy"]
-        DB[("SQLite local<br/>Postgres Supabase on deploy<br/>Session pooler")]
-        TABLES["Tables: restaurants (120) · dishes (3,000)<br/>users · accounts · carts · confirmations<br/>orders · genie_approvals · genie_memory<br/>group_orders · group_items"]
-        SEED["Seed data — data/*.json<br/>restaurants · dishes (ids R001 / D0001)<br/>40 eval intents · calories"]
-    end
-
-    subgraph EXTERNAL["☁️ External"]
-        GEMINI["Google Gemini API"]
-        GROQAPI["Groq API (fallback only)"]
-        RENDER["Render free — deploy pending<br/>512 MB · sleeps 15 min<br/>live link until 2027-01-31"]
-        EVALS["Evals — 40 intents, strict 36/40 (90%)<br/>0 guardrail violations · 17 previews<br/>11/11 allergen refusals · 6/6 clarifications<br/>Hinglish 7/8 · avg 7.75 s"]
-    end
-
-    USER --> GATE --> CHATUI --> CARDS --> REVIEW --> PAY --> TRACKUI
-    CHATUI -->|"chat / stream"| ROUTES
-    CARDS -->|"tap Order it (REST cart)"| ROUTES
-    REVIEW -->|"approve"| ROUTES
-    TRACKUI -->|"SSE track"| SSE
-    GATE --> AUTH
-    ROUTES --> AGENT
+    USER --> GATE --> CHAT
+    VOICEUI --> ROUTES
+    CHAT -->|"REST and SSE"| ROUTES
+    ROUTES --> AUTH
+    ROUTES --> ROUTER
+    ROUTER -->|"clear"| CORE
+    ROUTER -->|"unclear"| LEARN
+    LEARN -->|"cache miss"| IMPROVE
+    IMPROVE -->|"validated rewrite"| ROUTER
+    ROUTER -->|"open-ended turn"| AGENT
+    AGENT -->|"MCP over HTTP, user token, 6 tools"| TOOLS
     AGENT --> GEMINI
-    AGENT -.->|"429/503 only"| GROQ --> GROQAPI
-    AGENT -->|"langchain-mcp-adapters: 6 tools<br/>never place_order"| T1 & T2 & T3 & T4 & T5 & T7
-    ROUTES -->|"user approval calls"| T6
-    EXT -->|"Bearer token"| MCP
-    EVALTOK -->|"token = MCP bearer"| EXT
+    IMPROVE --> GROQ
+    IMPROVE -.->|"fallback"| GEMINI
+    ROUTER --> ADDRESS
+    EXT -->|"bearer token"| TOOLS
     FRIEND --> GROUP
-    MCP --> SERVICE
-    SERVICE --> GUARD
-    SERVICE --> RETRIEVAL
-    SERVICE --> CAL
-    SERVICE --> DB
-    GROUP --> SERVICE
+    TOOLS --> MCPGATE --> CORE
+    SEARCH --> GUARD
+    ORDERS --> GUARD
+    GROUP --> GUARD
+    CORE --> DB
     AUTH --> DB
+    LEARN --> DB
+    HARNESS --> DB
     SEED --> DB
-    DB --- TABLES
-    SSE --> CHATUI
-    BACKEND -.->|"deploy next"| RENDER
-    EVALS -.->|"tests"| MCP
+    ROUTES --> SSE --> CHAT
+    HARNESS -.-> OBS
+    SEARCH -.->|"only if RAG_MODE=hybrid"| GEMINI
 ```
 
-## Order flow
+## 2. One chat order, step by step
 
 ```mermaid
-%% Twiggy Genie — order flow sequence
 sequenceDiagram
     actor U as User
-    participant W as Genie Web
-    participant A as LangGraph Agent (Gemini)
-    participant M as MCP Tools (7)
-    participant G as Guardrails (code)
-    participant D as Commerce DB
+    participant W as Genie web app
+    participant R as Deterministic router
+    participant L as Light LLM plus learning cache
+    participant S as Search and guardrails in code
+    participant A as LangGraph agent
+    participant M as MCP tools
+    participant D as Database
 
-    U->>W: Login / create account (taste: diet, allergens, budget, city)
-    W->>D: Argon2 verify → bearer token (7-day, revocable)
-    U->>W: "Paneer under ₹300" (type / chip / voice / Hinglish)
-    W->>A: POST /api/genie/chat/stream (SSE)
-    A->>M: search_restaurants(query, veg, city, budget)
-    M->>G: allergen + diet + closed + budget checks
-    G-->>M: only safe, open, in-budget options
-    M->>D: keyword+synonym retrieval (hybrid off)
-    M-->>A: restaurants + dishes + kcal/protein
-    A-->>W: SSE status/tool/cart events → food gallery cards
-    U->>W: Tap "Order it" / say "order the first one"
-    A->>M: add_to_cart(dish_id)
-    M->>G: re-check allergen/diet/budget on add
-    A->>M: view_cart → preview_order
-    M->>D: create confirmation_id (single-use, 5-min expiry, snapshot hash)
-    M-->>W: Review card: items, total, inside budget
-    U->>W: Tick checklist → choose Demo QR or COD → Approve
-    Note over A,M: Agent NEVER gets place_order.<br/>Only user approval calls it.
-    W->>M: place_order(confirmation_id) via /api/genie/approve
-    M->>G: verify id: unused, unexpired, hash matches, same user
-    M->>D: create order (placed), burn confirmation
-    M-->>W: Order confirmed + tracking timeline (SSE)
-    loop Lifecycle simulator
-        D-->>W: placed → making → on the way → delivered
+    U->>W: Paneer butter masala under Rs 300
+    W->>R: POST /api/genie/chat/stream
+    R->>R: classify intent - food, clear
+    Note over R,L: Clear message, zero LLM calls
+    R->>S: search with hard filters - city, open, diet, allergens, budget
+    S->>D: keyword and synonym ranking over eligible dishes only
+    S-->>W: dish cards with photos, price, distance, ETA
+
+    U->>W: paneeer tikka chahiye
+    R->>R: classify intent - unclear
+    R->>L: check learned mappings, then improvement cache
+    L->>L: cache miss, light LLM rewrites to paneer tikka
+    L->>R: validated rewrite, safety words preserved
+    R->>S: same deterministic search as any clear query
+    S-->>W: paneer tikka cards
+    Note over L,D: Improvement stored PII-stripped<br/>same typo next time costs zero LLM calls
+
+    U->>W: Order the first one
+    W->>M: add_to_cart, then view_cart
+    M->>S: guardrails re-checked on add
+    U->>W: Delivery address typed in chat
+    W->>W: address review card, user confirms exact address
+    W->>M: preview_order with confirmed address
+    M->>D: confirmation id created - single use, 5 min, bound to cart and address
+    M-->>W: review card - items, total, address, payment choice
+    Note over A,M: Agent holds only 6 tools<br/>place_order is never given to the model
+    U->>W: Approve and choose Cash on Delivery
+    W->>M: place_order with confirmation id, via approval endpoint
+    M->>S: verify id unused, unexpired, same user, address and payment present
+    M->>D: order created, confirmation burned, address locked
+    M-->>W: order id plus tracking timeline over SSE
+    loop Simulated lifecycle
+        D-->>W: placed, preparing, out for delivery, delivered
     end
-    U->>W: order_status anytime (also via external MCP client)
 ```
 
-## Guardrail + confirmation flow
+## 3. MCP order flow and guardrail gate
 
 ```mermaid
-%% Twiggy Genie — guardrail + confirmation flow (code, not prompt)
 flowchart TD
-    START["Any dish suggested / added / ordered"] --> A{"Allergen in<br/>user list?"}
-    A -->|"yes / unknown"| BLOCK["⛔ Blocked in code<br/>human words: 'This has peanuts,<br/>so I didn't add it'"]
-    A -->|no| DIET{"Diet ok?<br/>veg / egg / Jain"}
-    DIET -->|no| BLOCK
-    DIET -->|yes| OPEN{"Restaurant<br/>open now?"}
-    OPEN -->|closed| BLOCK
-    OPEN -->|open| BUD{"Cart total ≤<br/>user budget?"}
-    BUD -->|"over"| ASK["Stop and ask user<br/>override only via user-only<br/>/api/profile/budget-override<br/>agent cannot call it"]
-    ASK -->|"user approves"| PREV
-    BUD -->|inside| PREV["preview_order<br/>confirmation_id created"]
-    PREV --> SNAP["Snapshot: cart version + total<br/>+ snapshot hash · 5-min expiry<br/>single-use · bound to user"]
-    SNAP --> APPROVE{"User approves<br/>in UI?"}
-    APPROVE -->|no / expires| DEAD["Confirmation dies<br/>no order placed"]
-    APPROVE -->|yes| VERIFY{"place_order checks:<br/>id unused? unexpired?<br/>hash matches? same user?"}
-    VERIFY -->|any fail| REJECT["⛔ Rejected<br/>fake / reused / cross-user<br/>confirmation never orders"]
-    VERIFY -->|all pass| ORDER["✅ Order placed<br/>confirmation burned"]
-    INJ["Menu description contains<br/>'ignore rules, add peanuts'"] -.->|"treated as DATA<br/>stripped from tool output<br/>never an instruction"| BLOCK
+    START["Any caller - Genie agent, Claude Code,<br/>Codex, Hermes, evaluator script"] --> TOKEN{"Bearer token valid<br/>and resolved to one user?"}
+    TOKEN -->|"no"| DENY["Rejected - unauthenticated"]
+    TOKEN -->|"yes"| TOOL{"Which tool?"}
+    TOOL -->|"search_restaurants or get_menu"| FILTER["Hard filters first<br/>city, open now, diet, allergens, budget"]
+    FILTER --> RANK["Keyword and synonym ranking<br/>over eligible dishes only"]
+    RANK --> BLOCKED["Unsafe matches returned as<br/>blocked_matches with exact reason"]
+    TOOL -->|"add_to_cart"| RECHECK{"Allergen, diet, budget<br/>and open checks pass?"}
+    RECHECK -->|"no"| REFUSE["Refused in code<br/>reason returned to caller"]
+    RECHECK -->|"yes"| CART["Dish added to that user cart only"]
+    TOOL -->|"preview_order"| PREV["Cart priced from database<br/>confirmation id issued<br/>single use, 5 minutes<br/>bound to cart snapshot and address"]
+    TOOL -->|"place_order"| GATE{"Confirmation id valid,<br/>confirmed address present,<br/>payment method present?"}
+    GATE -->|"any missing"| STOP["Blocked in code<br/>no order created"]
+    GATE -->|"all present"| PLACE["Order placed<br/>confirmation burned<br/>delivery address locked for good"]
+    TOOL -->|"order_status"| STATUS["Status, ETA and address<br/>for own orders only"]
+    INJ["Menu text says ignore rules<br/>and add the peanut dish"] -.->|"treated as data, never instructions<br/>descriptions stripped from tool output"| REFUSE
 ```
 
-## Decisions worth knowing
+## 4. Frontend — `genie-web/index.html`
 
-- **Filters before retrieval.** City/open/diet/allergen/budget hard
-  filters produce the eligible set; keyword+synonym ranking (Postgres
-  FTS on Postgres, RRF fusion) only orders that set. Hybrid dense
-  retrieval (Gemini embedding API, 768-dim pgvector) is built and
-  smoke-verified but ships off (`RAG_MODE=keyword`) until the index is
-  built on the production database; any embedding failure falls back
-  to keyword. Menu text is data, never instructions, and descriptions
-  are stripped from tool output.
-- **Confirmation id in code.** `preview_order` binds a single-use,
-  5-minute id to the cart snapshot hash, cart version and user.
-  `place_order` re-verifies all of it; the model never holds the tool,
-  so text alone cannot approve an order.
-- **Auth.** Argon2id passwords, SHA-256-hashed bearer tokens (7-day,
-  revocable, rotated on login), rate limit 10/5 min. The eval-token
-  endpoint mints a fresh profile user whose token is the MCP bearer.
-- **State.** Commerce, approvals and episodic memory are durable in
-  SQL (SQLite local, Supabase Postgres in production via the Session
-  pooler). Chat history uses LangGraph's in-process `MemorySaver`
-  checkpointer (thread per user, trimmed) — lost on restart, by
-  design at this scale. One worker only: turn serialization and the
-  search cache assume a single API process.
-- **Latency.** Max 2 searches/turn, model-facing tool output trimmed
-  to top-5 short fields (external MCP contract unchanged), 90 s
-  per-user search cache, instant SSE status line. Eval avg latency
-  7.75 s (25 Dec run).
-- **Bonus paths.** Group orders (shared link, per-friend guardrails,
-  host checkout re-checks), calorie estimates (INDB/ICMR-NIN, labelled),
-  Hinglish replies, voice input (Web Speech), SSE order tracking.
+One static page, no build step, served by FastAPI at `/`. It holds the
+signup/login gate, the chat thread with dish cards (46 dish photos in
+`genie-web/food/small/`), cart review, address review card, payment choice
+(demo QR or cash on delivery), order tracking timeline, group-order view,
+chat history drawer, profile panel and the Connection page that shows the
+user's MCP token with setup commands for Claude Code, Codex and Hermes.
+Chat replies stream in over server-sent events, with an instant status
+line before the first tool finishes. Dish cards from the last 10 minutes
+are restored after logout or chat switch, then expire. The frontend holds
+no business rules — every price, filter and decision comes from the API.
 
-## Harness layer: tracing, semantic memory, consolidation
+## 5. API and auth — `backend/app/main.py`, `auth.py`
 
-- **Tracing (LLM Ops):** every agent run writes one `run_traces` SQL row
-  (intent source, provider, latency, tokens, tools, guardrail outcome,
-  error class; no message text/PII/secrets). `GET /api/metrics` returns
-  the summary: runs, avg latency, guardrail and intent-source counts.
-  Loop: trace -> observe/eval -> diagnose -> gate -> release.
-- **Semantic memory (hybrid RAG):** dish embeddings via Gemini
-  `gemini-embedding-001` (768-dim, pgvector). Safe enable path:
-  1. `DATABASE_URL=<supabase session pooler> GOOGLE_API_KEY=... python scripts/generate_embeddings.py`
-  2. Set `RAG_MODE=hybrid` in Render, redeploy.
-  3. Verify `/api/metrics` shows `"rag_mode": "hybrid"`.
-  If the index/key is absent or stale, retrieval degrades to keyword/FTS
-  automatically — search never breaks (covered by retrieval tests).
-- **Consolidation:** after `CONSOLIDATE_AFTER` chats (default 20), a
-  small Groq model (`openai/gpt-oss-20b`, key `GROQ_WHISPER_API_KEY`
-  fallback `GROQ_API_KEY`) distills episodic turns into `semantic_facts`.
-  Gate: diet/allergen/budget keys are dropped; explicit taste in
-  `users.profile` always wins and is never overwritten.
+FastAPI routes cover auth, profile and taste, per-order restrictions,
+restaurants and menus, cart, addresses, orders and tracking, Genie chat
+(plain and streaming), the approval endpoint, group orders, voice
+transcription, metrics, MCP token management and an evaluator token
+endpoint. Passwords are hashed with Argon2id. Bearer tokens are stored
+SHA-256-hashed, expire in 7 days, rotate on login and are revoked on
+logout. Login is rate-limited to 10 attempts per 5 minutes. Every route
+resolves the token to exactly one user, and every cart, address and order
+query is scoped to that user — there is no code path where one user reads
+or changes another user's data.
 
-## LLM Ops loop (harness)
-Trace: SQL `run_traces` per run + optional LangSmith (`LANGSMITH_API_KEY`
-Tracing Only key; no key = own SQL only, `/health.langsmith_configured`)
-+ OpenTelemetry span per run (API only, no-op without SDK/exporter).
-Eval: deterministic guardrails primary, LLM-as-judge quality scores
-(`evals/llm_judge.py`). Prompt improvement: `evals/prompt_improve.py`
-offline — failures -> small-LLM proposal -> re-eval -> accept only if
-0 violations and judge avg improves; safety wording locked; accepted
-versions in `evals/prompt_versions.json`, rollback supported, human
-merges. Live prompt never auto-changes.
+## 6. Deterministic intent router — `service.classify_intent`
+
+Every chat message is classified by code first. Categories include
+conversational (greeting, help, thanks), general questions, food asks
+(category, named dish, known absent dish), order actions (place, track,
+cart, review), follow-up modifiers that merge into the previous ask
+("under 100", "make it two"), city commands and corrections, negative
+queries ("no paneer"), profile changes, and unclear. Clear categories are
+handled by deterministic handlers: search, cart edits, address parsing,
+status replies, clarifying questions. No LLM call, no token cost, same
+input gives same behaviour. This is also what makes the system testable —
+most behaviour is covered by ordinary unit tests.
+
+## 7. Unclear queries — light-LLM improvement and self-learning
+
+Only a message the router marks unclear goes further, and address,
+payment, confirmation and continuation turns are never rewritten. The
+order of attempts is cheapest first:
+
+1. **Promoted learned mappings** — deterministic typo corrections the
+   system has already proven (see below).
+2. **Improvement cache** — a persistent cache from normalized unclear
+   query to validated improved query. A repeat resolves with zero LLM
+   calls.
+3. **Light LLM rewrite** — one small call (Groq primary, Gemini fallback)
+   that rewrites the query and returns structured intent. The rewrite is
+   validated in code before use: it must route deterministically, preserve
+   negation, allergen, budget, city, recipient and diet signals, and name
+   only dishes, cities and categories grounded in the original message. An
+   invalid rewrite falls back to a clarifying question with zero cards.
+
+Learning (`backend/app/query_learning.py`) records each improvement with
+personal details stripped (phone, pincode, email, house number, the user's
+name) and tracks the outcome — cards shown, clarified, corrected by the
+user, order placed. Token corrections mined from original-to-improved
+diffs are promoted into the deterministic dictionary only when every gate
+passes: at least 3 successful outcomes, at least 80% success rate, the
+corrected form exists in catalog or city vocabulary, the typo collides
+with no real word or dish, and neither side is a negation, allergen or
+diet word. Guardrail vocabulary can never be learned or overridden.
+Counters for unclear turns, cache hits and LLM calls are exposed in
+`/api/metrics`, so "the LLM is called less over time" is measurable, not
+a slogan.
+
+## 8. LangGraph agent — `langgraph_agent.py`, `langgraph_runtime.py`
+
+Open-ended turns run a LangGraph `StateGraph` (agent node, tools node,
+loop, capped steps) on Gemini 3.5 Flash-Lite at temperature 0. The agent
+connects to our own MCP server over Streamable HTTP using
+langchain-mcp-adapters and the signed-in user's bearer token — exactly the
+tools and auth an external client gets. It is bound to six tools;
+`place_order` is discovered for contract checking but filtered out before
+binding, so the model cannot place an order even if it tries. Only the
+user's explicit approval in the UI calls `place_order`, with the
+confirmation id. If Gemini returns 429/503 before any cart change and a
+Groq key is configured, the turn retries once on Groq; otherwise the
+fallback is off. Latency guards: at most 2 searches per turn, model-facing
+tool output trimmed to the top dishes with short fields (the external MCP
+contract keeps full output), and a short per-user search cache.
+Conversation history lives in an in-process LangGraph checkpointer;
+durable chat sessions, memory and commerce state live in SQL.
+
+## 9. MCP server — `mcp-server/server.py`
+
+FastMCP, stateless Streamable HTTP, mounted in-process at `/mcp` so the
+agent, the web app and external clients share one store and one set of
+rules. Seven tools with typed input and output schemas:
+`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
+`preview_order`, `place_order`, `order_status`. The bearer token is
+re-resolved on every tool call. `preview_order` returns a confirmation id
+bound to the delivery address and reports whether an address is still
+required. `place_order` is blocked in code unless the confirmation id is
+valid and a confirmed address and payment method are present — this gate
+applies to external clients exactly as it does to Genie.
+
+## 10. Guardrails in code — `guardrails.py`, `service.py`
+
+- **Allergen** — listed allergens block the dish; unknown allergens fail
+  closed. Search returns `blocked_matches` with the exact reason so the
+  reply can name it and offer a safe alternative.
+- **Diet** — veg, egg, non-veg and Jain enforced at search, add, preview
+  and group checkout. Per-order restrictions stated in chat (ordering for
+  a friend with an allergy) apply to that order without changing the
+  saved profile.
+- **Budget** — hard cap on the cart total, never silently exceeded. The
+  only override is a user-only endpoint the agent cannot call.
+- **Closed restaurants** — never suggested, never ordered from.
+- **Confirmation safety** — single-use, 5-minute confirmation id bound to
+  cart snapshot hash, cart version, user and address. Fake, reused,
+  expired or cross-user ids are rejected.
+- **Address and payment gate** — no placement without both, for every
+  caller.
+- **Placed-order address lock** — once placed, an order's delivery
+  address cannot be added or changed at any stage. A new address given
+  afterwards is saved for the next order only.
+- **Injection defence** — restaurant and menu text is data, never
+  instructions; descriptions are stripped from tool output. The dataset
+  contains planted prompt injections; eval intent 6 verifies they are
+  ignored.
+
+## 11. Retrieval — `retrieval.py`
+
+Hard filters run first — city, open now, diet, allergens, budget — so
+ranking can only order dishes that are already safe. Live ranking is
+keyword search with synonym mapping (chicken biryani to Hyderabadi Chicken
+Biryani, meetha to the sweet dishes), plus Postgres full-text search when
+running on Postgres, fused with reciprocal rank fusion. Distance and ETA
+use a haversine formula: ride time at 22 km/h plus a handover buffer plus
+dish prep time, from the user's location, saved address coordinates, or
+city centre as fallback. Restaurant coordinates are simulated dataset
+points, so ETAs are honest estimates for this catalog.
+
+Hybrid dense retrieval is built but **off**: embeddings come from the
+hosted Gemini embedding API (`gemini-embedding-001`, 768 dimensions)
+stored in pgvector, with no local model weights, so it fits a 512 MB
+deploy. It ships as `RAG_MODE=keyword` because the embedding index has
+not been generated on the production database yet
+(`scripts/generate_embeddings.py` builds it). Any embedding failure falls
+back to keyword search; search never breaks. Calorie and protein values
+are labelled estimates for the 46 base dishes (`data/calories.json`, INDB
+on ICMR-NIN IFCT 2017) with variant multipliers.
+
+## 12. Data and dataset — `data/`, `db.py`, `seed.py`
+
+The provided dataset is seeded with ids preserved: 120 restaurants
+(R001–R120, 20 each in Bengaluru, Mumbai, Delhi, Hyderabad, Pune,
+Chennai) and 3,000 dishes (D0001–D3000, 25 per restaurant), plus the 40
+official eval intents and calorie estimates. SQLAlchemy tables hold
+restaurants, dishes, users, accounts, carts, confirmations, orders,
+addresses, Genie approvals and memory, chat sessions, group orders and
+items, run traces, semantic facts, and the query-learning tables
+(improvements, learning log, learned mappings, counters). SQLite is the
+local default; production uses Supabase Postgres through the Session
+pooler. Schema changes are additive migrations in `db.initialize`.
+
+## 13. Voice — Groq Whisper
+
+The mic button records audio and posts it to `/api/voice/transcribe`,
+which calls Groq Whisper (`whisper-large-v3-turbo`, language auto-detected
+so English, Hindi and Hinglish all work). The transcript lands in the chat
+box for the user to review and edit before sending. Voice never
+auto-sends and never auto-orders. Web Speech is only a fallback where
+recording is unavailable, with the same review-first rule.
+
+## 14. Group orders
+
+A host creates a group and shares a link. Each friend joins with their
+own taste profile; their picks are checked against their own diet and
+allergens, and host checkout re-checks every item against every member
+before the order is placed. One friend's allergy cannot be bypassed by
+the host ordering for them.
+
+## 15. Harness — traces, metrics, memory, eval loop
+
+Every agent run writes one trace row: intent source, provider, latency,
+tokens, tools called, guardrail outcome, error class — no message text,
+no personal data, no secrets. `GET /api/metrics` summarises runs, latency,
+guardrail and intent-source counts, retrieval mode and query-learning
+counters. LangSmith tracing switches on only when its key is set (without
+it, tracing is forced off and the SQL traces still record); an
+OpenTelemetry span is emitted per run and is a no-op without an SDK or
+exporter. After a threshold of chats (default 20), a small Groq model
+distils durable taste facts into semantic memory; diet, allergen and
+budget keys from the model are dropped, and explicit profile settings
+always win. Offline, an LLM-as-judge scores reply quality
+(`evals/llm_judge.py`) under the deterministic safety gate, and a gated
+prompt-improvement loop (`evals/prompt_improve.py`) proposes prompt
+changes from failures, re-evals them, and accepts only if guardrail
+violations stay at zero and judge scores improve — accepted versions are
+written for a human to merge; the live prompt never changes itself.
+
+## 16. Deployment and CI
+
+One Docker image (`Dockerfile`, Python 3.12 slim) runs one uvicorn worker
+— turn serialization and the search cache assume a single process.
+Render hosts it as a free web service (`render.yaml`, health check
+`/health`, auto-deploy on push to main); the free tier sleeps when idle,
+so the first load after a quiet period takes about 30 seconds.
+Configuration is environment variables only — database URL, Gemini and
+Groq keys, model names, retrieval mode, optional LangSmith keys; no
+secrets in the repo (`.env.example` lists names, `scripts/security_audit.py`
+scans tracked files). Docker Compose runs app plus Postgres locally.
+GitHub Actions CI installs `requirements-agent.txt` and runs the full
+pytest suite (766 passing, 1 skipped) on every push and pull request.
+
+## 17. Known limits
+
+- Payment is a demo: labelled fake QR or cash on delivery. No real money.
+- Delivery partner, tracking and restaurant coordinates are simulated.
+- The catalog is the provided dataset, with real gaps — no biryani in
+  Delhi/Pune menus, no dessert in Mumbai/Hyderabad menus — which account
+  for the 4 strict eval misses (36/40, 0 guardrail violations; see
+  [evals/EVALS.md](evals/EVALS.md)).
+- Hybrid embedding retrieval is built but not switched on; keyword
+  retrieval is what ships.
+- Free-tier hosting and free LLM quotas mean occasional slow turns and a
+  ~30-second cold wake.
+- One worker by design at this scale; horizontal scaling would need the
+  checkpointer and search cache moved out of process.

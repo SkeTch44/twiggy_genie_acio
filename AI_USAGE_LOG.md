@@ -21,7 +21,7 @@ Honest record of where AI tools helped, as the brief asks.
 - **Evals + fixes**: AI-assisted eval runs and miss analysis; fixes
   (blocked-match reasons, synonyms, vague-request clarification,
   latency caps) verified by full re-runs — numbers in `evals/EVALS.md`.
-- **Docs**: README/ARCHITECTURE/CHECKLIST rewritten with AI help during
+- **Docs**: README/ARCHITECTURE rewritten with AI help during
   the 25 Dec cleanup; every claim checked against the code.
 - **Review rule**: every AI-written change is run against the pytest
   suite and, for MCP/agent changes, the real MCP client check / live
