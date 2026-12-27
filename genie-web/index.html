@@ -67,8 +67,6 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 @media(max-width:760px){#topbar .logo-mark{display:block}#topbar .wordmark{display:block}.conn-grid{grid-template-columns:1fr}.conn-wrap h2{font-size:30px}}
 #thread{flex:1;overflow-y:auto;padding:34px 44px 26px;scroll-behavior:smooth}
 .thread-inner{max-width:1020px;margin:0 auto}
-#threadTitle{font-weight:600;font-size:15px;color:var(--muted);
- margin:0 0 18px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chat{display:flex;flex-direction:column;gap:16px}
 #idle{display:flex;flex-direction:column;gap:16px}
 .msg{max-width:72%;padding:13px 17px;border-radius:20px;line-height:1.55;font-size:15.5px;animation:msgin .32s var(--ease) both;white-space:pre-wrap}
@@ -276,7 +274,6 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .taste-card{background:#FFF7CC;box-shadow:none;border-radius:18px;padding:16px}
 .taste-card button{width:auto;padding:9px 16px}
 #thread{padding:44px 48px 30px}
-#threadTitle{font-size:15px;margin:0 0 18px}
 #chat,#idle{gap:20px}
 .msg{box-shadow:none;font-size:15px;padding:12px 16px}
 .msg.genie{background:#F7F7F7;border:0}
@@ -301,7 +298,6 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 .gallery .foodcard{min-height:340px}
 @media(max-width:760px){
  #thread{padding:22px 18px 20px}
- #threadTitle{margin-bottom:14px}
  #composerWrap{padding:10px 12px 16px}
  .foodcard{min-height:330px}
  .msg{max-width:88%}
@@ -336,7 +332,6 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 /* ---------- polish: responsive, skeletons, empty, optimistic, no shift ---------- */
 html{scrollbar-gutter:stable}body{min-width:320px}
 #thread{scrollbar-gutter:stable;overscroll-behavior:contain}
-#threadTitle{min-height:20px}
 .msg{transition:opacity .25s var(--ease),transform .25s var(--ease)}
 .msg.pending{opacity:.62}.msg.failed{outline:2px solid #E5484D;opacity:1}
 .msg.failed::before{content:"Not sent — tap send again";display:block;font-size:11px;font-weight:700;color:#FFD400;margin-bottom:5px}
@@ -557,7 +552,6 @@ main{width:100%}
     </div>
  </aside>
  <div id="thread"><div class="thread-inner">
-  <h1 id="threadTitle">New chat</h1>
   <section id="idle">
    <div class="msg genie">Hi, I’m Genie. Tell me what you feel like eating.</div>
   </section>
@@ -893,7 +887,6 @@ function resetChatView(){
  state.started=false;state.preview=null;state.lastSuggestions=[];state.plateItems=[];clearGroup();state.blockedSweets=[];
  state.lastIntent=null;state.lastAsk=null;state.plateItems=[];clearGroup();
  $('#chat').innerHTML='';$('#idle').style.display='';
- $('#threadTitle').textContent='New chat';
 }
 function newChat(){
  state.currentChatId=null;resetChatView();renderChats();
@@ -903,7 +896,6 @@ function newChat(){
 function loadChat(id){
  const chat=state.chats.find(c=>c.id===id);if(!chat)return;
  state.currentChatId=id;resetChatView();state.currentChatId=id;
- $('#threadTitle').textContent=chatLabel(chat);
  for(const m of chat.messages||[]){
   addMsg(m.role==='user'?'user':'genie',m.text);
   if(m.suggestions?.length&&(m.suggestions_expires_at||0)*1000>Date.now())
@@ -1492,7 +1484,7 @@ async function handleUserText(text){
  const chat=ensureChat();
  if(!chat.title||chat.title==='New chat'||/^Chat ·/.test(chat.title))
   chat.title=chatTitleFrom(text);
- $('#threadTitle').textContent=chatLabel(chat);renderChats();
+ renderChats();
  const userEl=addMsg('user',text);userEl.classList.add('pending');
  const t=text.toLowerCase();
  try{
@@ -2261,7 +2253,6 @@ async function logout(){
  state.token=null;state.account=false;state.cart=null;state.preview=null;state.lastSuggestions=[];state.lastOrder=null;state.started=false;state.chats=[];state.currentChatId=null;state.orderRestrictions={};state.plateItems=[];clearGroup();renderChats();
  localStorage.removeItem('twiggy_token');localStorage.removeItem('twiggy_account');
  closeOverlays();$('#chat').innerHTML='';$('#idle').style.display='';
- $('#threadTitle').textContent='New chat';
  setAuthMode('login');$('#authPass').value='';$('#authGate').hidden=false;refreshHeader();refreshLocationStatus();
  toast('Logged out. See you soon.');}
 $('#logoutBtn').onclick=()=>{closePanels();logout();};

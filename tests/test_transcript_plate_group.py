@@ -144,7 +144,8 @@ def test_ui_chat_title_is_first_query_small_heading():
     assert 'function chatTitleFrom(text)' in HTML
     assert "find(m=>m.role==='user'" in HTML
     assert 't.length>42' in HTML
-    # Big date heading gone: small muted title only, delete X stays.
+    # Big date heading gone, and no in-chat title label at all (Rohan,
+    # 27 Dec): titles live in the drawer history list, delete X stays.
     assert 'clamp(30px,4vw,44px)' not in HTML
-    assert '#threadTitle{font-weight:600;font-size:15px' in HTML
+    assert 'threadTitle' not in HTML
     assert 'data-delchat' in HTML
