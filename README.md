@@ -10,7 +10,7 @@ It runs on free hosting, so the first load can take about 30 seconds while the s
 
 ## Watch the demo (2 minutes)
 
-[![Watch the Twiggy Genie demo video](docs/assets/demo-thumbnail.jpg)](docs/assets/demo-user-journey.mp4)
+[![Watch the Twiggy Genie demo video](docs/assets/demo-thumbnail.jpg)](https://raw.githubusercontent.com/SkeTch44/twiggy_genie_acio/main/docs/assets/demo-user-journey.mp4)
 
 Click the image to play the video. It walks through both ways of ordering: chatting with Genie on the website, and asking another AI assistant to order over MCP.
 
