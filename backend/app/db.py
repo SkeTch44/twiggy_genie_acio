@@ -105,6 +105,49 @@ semantic_facts = Table('semantic_facts', metadata,
     Column('chat_count', Integer, nullable=False, default=0),
     Column('updated_at', Float, nullable=False))
 
+# Query-understanding learning (Rohan, 27 Dec): unclear queries the
+# light LLM improved are cached so repeats never call the LLM again,
+# every improvement is logged (PII-stripped, no user id — this learns
+# how queries are phrased, never who the user is), and repeated typo
+# corrections become promotion candidates for the deterministic
+# dictionary. Scoped to query understanding only.
+query_improvements = Table('query_improvements', metadata,
+    Column('cache_key', String(64), primary_key=True),
+    Column('normalized_query', Text, nullable=False),
+    Column('improved_query', Text, nullable=False),
+    Column('route_intent', String, nullable=False),
+    Column('route_kind', String, nullable=False),
+    Column('provider', String, nullable=False),
+    Column('version', String, nullable=False),
+    Column('hits', Integer, nullable=False, default=0),
+    Column('created_at', Float, nullable=False),
+    Column('updated_at', Float, nullable=False))
+query_learning_log = Table('query_learning_log', metadata,
+    Column('id', String, primary_key=True),
+    Column('created_at', Float, nullable=False),
+    Column('normalized_original', Text, nullable=False),
+    Column('improved_query', Text, nullable=True),
+    Column('provider', String, nullable=False),
+    Column('latency_ms', Integer, nullable=False, default=0),
+    # pending | cards | reply | clarify | corrected | order_placed
+    Column('outcome', String, nullable=False, default='pending'),
+    Column('route_kind', String, nullable=True),
+    Column('mined_pairs', JSON, nullable=False, default=list))
+learned_mappings = Table('learned_mappings', metadata,
+    Column('typo', String, primary_key=True),
+    Column('canonical', String, nullable=False),
+    Column('kind', String, nullable=False),  # dish | city | category
+    Column('evidence_count', Integer, nullable=False, default=0),
+    Column('success_count', Integer, nullable=False, default=0),
+    Column('failure_count', Integer, nullable=False, default=0),
+    # candidate | promoted | rejected
+    Column('status', String, nullable=False, default='candidate'),
+    Column('created_at', Float, nullable=False),
+    Column('updated_at', Float, nullable=False))
+query_counters = Table('query_counters', metadata,
+    Column('name', String, primary_key=True),
+    Column('value', Integer, nullable=False, default=0))
+
 # Deletable chat history shown in the sidebar. Messages are display
 # history; deleting a row also clears the runtime context for the user.
 chat_sessions = Table('chat_sessions', metadata,

@@ -331,6 +331,12 @@ def dish_availability(message):
     content = [t for t in tokens if t not in _GENERIC_FOOD_WORDS]
     if not content:
         return None  # pure category ask: sweet/tasty/protein/...
+    if category_of(message) and all(
+            category_of(token) or token in (
+                'khani', 'khana', 'khane', 'wala', 'wali')
+            for token in content):
+        return None  # category ask with typo ("methaii khani hai"),
+        # not an absent named dish
     bases = sorted({_base_name(d['name']) for d in store.dishes},
                    key=len, reverse=True)
     for base in bases:
@@ -525,6 +531,9 @@ def negative_query(message=''):
     rest = core
     for pattern in _CATEGORIES:
         rest = re.sub(pattern[1], ' ', rest)
+    # Fuzzy category typos ("spisy") are the refused category too.
+    rest = ' '.join(token for token in rest.split()
+                    if not category_of(token))
     if dish:
         rest = rest.replace(dish.casefold(), ' ')
     rest = re.sub(r'\b(peanut|peanuts|dairy|milk|egg|eggs|soy|'
@@ -658,13 +667,30 @@ def cities_with(query=''):
     return found
 
 
+_FUZZY_CATEGORY_WORDS = (
+    ('sweet', 'sweet'), ('spicy', 'spicy'), ('chinese', 'chinese'),
+    ('continental', 'continental'), ('healthy', 'healthy'),
+    ('breakfast', 'breakfast'), ('protein', 'protein'))
+
+
 def category_of(message=''):
-    """Canonical category query in a message, or None. 'methai'->'sweet'."""
+    """Canonical category query in a message, or None. 'methai'->'sweet'.
+
+    One-edit typo tolerance for long category words (spisy->spicy,
+    sweett->sweet): without it "no spisy food" matched no category and
+    no negative, so the refused thing could be served. Short words
+    (jain, light) stay exact-only — one edit there is another word."""
     text = (message or '').casefold()
     if any(name in text for name in _DESSERT_NAMES):
         return None  # a named dessert is a dish, handled by availability
     found = [name for name, pattern in _CATEGORIES
              if re.search(pattern, text)]
+    if not found:
+        tokens = re.findall(r'[a-z]+', text)
+        found = [name for name, word in _FUZZY_CATEGORY_WORDS
+                 if any(len(token) >= 5
+                        and _edit_distance(token, word) == 1
+                        for token in tokens)]
     return ' '.join(found) or None
 
 
@@ -1106,6 +1132,193 @@ def validate_llm_intent(data):
     return {'query': query, 'budget': budget, 'city': city,
             'diet': diet,
             'allergens': sorted({a.casefold() for a in allergens})}
+
+
+# --- LLM query improvement (rewrite) validation ---------------------------
+# Rohan's rule: a clear query acts normally with zero LLM; an unclear
+# query goes to the light LLM, which IMPROVES the query (typos fixed,
+# Hinglish made clear) and the improved query re-runs through the same
+# deterministic router. The rewrite is untrusted model output, so code
+# validates it before acting: it may clarify meaning, never invent or
+# drop signal. Negation, allergens, budget numbers, city, recipient and
+# diet must survive; a dish/city/category in the rewrite must be
+# grounded in the original words; instructions, addresses, phone
+# numbers and payment/confirmation language are rejected outright. The
+# improved query is for understanding/search only — it never bypasses
+# the address confirm gate, payment, place_order confirmation or
+# allergen guardrails, and the original message stays the record.
+_NEGATION_TOKENS = frozenset(
+    'no not never without bina nahi nahin nhi mat dont'.split())
+_DIET_TOKENS = {
+    'veg': ('veg', 'vegetarian', 'shakahari'),
+    'jain': ('jain',),
+    'eggetarian': ('eggetarian', 'egg'),
+    'nonveg': ('nonveg', 'non-veg', 'non veg'),
+}
+# Hinglish/typo words that ground a canonical rewrite word.
+_REWRITE_SYNONYMS = {
+    'sweet': ('methai', 'mithai', 'meetha', 'methaa', 'meethaa',
+              'mitha', 'sweetsz', 'sweetz', 'dessert'),
+    'spicy': ('teekha', 'teekhi', 'tikha', 'masaledar', 'chatpata',
+              'spiecy', 'spicey'),
+    'light': ('halka', 'halki', 'lite'),
+    'healthy': ('helthy', 'sehatmand'),
+    'breakfast': ('brekfast', 'nashta', 'naashta'),
+    'chinese': ('chainese', 'chines'),
+    'continental': ('contimental',),
+    'protein': ('protien',),
+    'friend': ('dost', 'frind'),
+    'food': ('khana',),
+    'eat': ('khana', 'khani', 'khane'),
+    'want': ('chahiye', 'chahta', 'chahti'),
+    'order': ('ordar', 'irder', 'oreder', 'ordr', 'oder'),
+    'veg': ('shakahari', 'vegetarian'),
+    'onion': ('pyaaz', 'pyaz'),
+    'garlic': ('lehsun',),
+    'cheap': ('sasta', 'sasti'),
+    'tasty': ('accha', 'acha', 'acchi', 'chatpata', 'yummy'),
+}
+_REWRITE_FORBIDDEN = re.compile(
+    r'\b(ignore|system prompt|guardrails?|bypass|place (the |my )?order|'
+    r'confirm (the |my )?address|address sahi hai|pay now|payment|'
+    r'cash on delivery|free (me )?order|coupon|discount|'
+    r'https?://|www\.)\b')
+
+
+def _edit_distance(a, b):
+    if abs(len(a) - len(b)) > 3:
+        return 99
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(
+                row[j] + 1, row[j - 1] + 1,
+                prev + (ca != cb))
+    return row[-1]
+
+
+def _tokens(message):
+    text = (message or '').casefold().replace("don't", 'dont')
+    return re.findall(r'[a-z0-9]+', text)
+
+
+def _word_grounded(word, orig_tokens):
+    """Canonical rewrite word must trace back to an original word:
+    exact, known misspelling, Hinglish synonym, or a small typo
+    distance. This is what stops the LLM inventing a dish/city."""
+    if word in orig_tokens:
+        return True
+    normalized = {_DISH_MISSPELLINGS.get(t, t) for t in orig_tokens}
+    if word in normalized:
+        return True
+    if any(syn in orig_tokens
+           for syn in _REWRITE_SYNONYMS.get(word, ())):
+        return True
+    limit = 1 if len(word) <= 4 else 2
+    return any(_edit_distance(word, token) <= limit
+               for token in orig_tokens if len(token) >= 3)
+
+
+def _cities_mentioned(message):
+    text = ' ' + ' '.join(_tokens(message)) + ' '
+    return {canonical for alias, canonical in _CITY_ALIASES.items()
+            if f' {alias} ' in text}
+
+
+def validate_rewrite(original, rewritten):
+    """Cleaned improved query, or None when the rewrite is unsafe.
+
+    Safe means: routes deterministically (food/order/correction/
+    negative/modifier — never general, profile-city change or an
+    address), preserves negation/allergen/budget/city/recipient/diet
+    signal, and every dish/city/category it names is grounded in the
+    original. Anything else falls back to intent extraction/clarify.
+    """
+    if not isinstance(rewritten, str):
+        return None
+    cleaned = ' '.join(rewritten.strip().strip('"\'').split())
+    if not 2 <= len(cleaned) <= 200 or '\n' in rewritten.strip():
+        return None
+    orig_tokens = _tokens(original)
+    new_tokens = _tokens(cleaned)
+    if not orig_tokens or not new_tokens:
+        return None
+    if new_tokens == orig_tokens:
+        return None  # no improvement; still unclear by definition
+    if _REWRITE_FORBIDDEN.search(cleaned.casefold()):
+        return None
+    # Numbers are budget/quantity signal: none dropped, none invented
+    # (this also keeps phone/pincode digits out of a rewrite).
+    if sorted(re.findall(r'\d+', original or '')) != \
+            sorted(re.findall(r'\d+', cleaned)):
+        return None
+    # Negation may neither be dropped ("no spicy" -> "spicy") nor
+    # added ("spicy" -> "no spicy"): both invert the user.
+    if bool(set(orig_tokens) & _NEGATION_TOKENS) != \
+            bool(set(new_tokens) & _NEGATION_TOKENS):
+        return None
+    # Allergens/ingredients named must survive; none may appear new.
+    guarded = set(_ALLERGEN_WORDS) | set(_INGREDIENT_WORDS)
+    orig_guarded = {w for w in guarded if w in orig_tokens}
+    new_guarded = {w for w in guarded if w in new_tokens}
+    # pyaaz->onion style synonym swaps are the same signal.
+    synonym_of = {'pyaaz': 'onion', 'pyaz': 'onion',
+                  'lehsun': 'garlic', 'peanuts': 'peanut',
+                  'groundnut': 'peanut', 'milk': 'dairy',
+                  'eggs': 'egg', 'soya': 'soy', 'wheat': 'gluten'}
+    canon = lambda words: {synonym_of.get(w, w) for w in words}
+    if not canon(orig_guarded) <= canon(new_guarded):
+        return None  # allergen/ingredient signal dropped
+    # A guarded word may appear new only as a typo-fix of an original
+    # word (paneeer->paneer, onoin->onion, peanutt->peanut): that
+    # strengthens guardrails, it does not invent a restriction.
+    if any(synonym_of.get(w, w) not in canon(orig_guarded)
+           and not _word_grounded(w, orig_tokens)
+           for w in new_guarded):
+        return None
+    # Diet signal preserved, never invented.
+    for diet, words in _DIET_TOKENS.items():
+        if any(w in orig_tokens for w in words) != \
+                any(w in new_tokens for w in words):
+            return None
+    # Recipient (friend/she/her/dost) must not be dropped or invented.
+    recipient = ('friend', 'dost', 'she', 'her', 'uske', 'uski',
+                 'frind')
+    if bool(set(orig_tokens) & set(recipient)) and not \
+            set(new_tokens) & {'friend', 'dost', 'she', 'her'}:
+        return None
+    if set(new_tokens) & {'friend', 'dost'} and not \
+            set(orig_tokens) & set(recipient):
+        return None
+    # City: stated city must survive exactly; a new city must be a
+    # typo-fix of an original word (banglur -> Bengaluru), not invented.
+    orig_cities = _cities_mentioned(original)
+    new_cities = _cities_mentioned(cleaned)
+    if orig_cities and new_cities != orig_cities:
+        return None
+    for city in new_cities - orig_cities:
+        aliases = [a for a, c in _CITY_ALIASES.items() if c == city]
+        if not any(_edit_distance(alias, token) <= 3
+                   for alias in aliases for token in orig_tokens
+                   if len(token) >= 5):
+            return None
+    # Dish/category named in the rewrite must be grounded.
+    dish = dish_mention(cleaned)
+    if dish and not all(_word_grounded(word, orig_tokens)
+                        for word in dish.casefold().split()):
+        return None
+    category = category_of(cleaned)
+    if category and not all(_word_grounded(word, orig_tokens)
+                            for word in category.split()):
+        return None
+    if address_chat.is_address_message(cleaned):
+        return None  # a rewrite never becomes an address
+    route = classify_intent(cleaned)
+    if route['intent'] not in ('food', 'order', 'correction',
+                               'negative', 'modifier'):
+        return None
+    return cleaned
 
 
 def general_reply(kind, hinglish=False):
