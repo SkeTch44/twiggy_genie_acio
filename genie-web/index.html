@@ -1928,7 +1928,22 @@ function closeOverlays(){$('#scrim').classList.remove('open');$('#drawer').class
 function openModal(sel){$('#scrim').classList.add('open');$(sel).classList.add('open');}
 async function renderDrawer(){
  const d=$('#drawer');
- // Account cart is source of truth: Claude/MCP adds and manual adds both land here.
+ // Paint immediately on open: the fetch below can take seconds on
+ // free-tier hosting, and the drawer must never show a stale
+ // "nothing in the cart" while the badge/plate says otherwise.
+ // Known items paint optimistically; otherwise a loading skeleton,
+ // and the empty state only after the fetch actually returns empty.
+ const known=(state.cart?.items?.length?state.cart.items.map(i=>({name:i.name,qty:i.qty,price:i.unit_price}))
+  :state.plateItems.map(i=>({name:i.name,qty:i.qty||1,price:i.price})));
+ d.innerHTML=`<button class="closebtn" data-close aria-label="Close">✕</button>
+  <h3>Your cart</h3><p style="color:var(--muted);font-size:14px">${safeText()}</p>
+  ${known.length?known.map(i=>`<div class="lineitem"><div><div class="nm">${esc(i.name)}</div>
+    <div class="dt">${money(i.price)} each</div></div>
+    <div style="text-align:right"><div>${money(i.price*i.qty)}</div>
+    <div class="dt">Qty ${i.qty} · loading…</div></div></div>`).join('')
+   :skeletonRows(2)}`;
+ d.querySelector('[data-close]').onclick=closeOverlays;
+ // Account cart is source of truth: connected-app/MCP adds and manual adds both land here.
  try{await refreshCart();
   if(state.plateDirty&&state.plateItems.length){await syncPlateToCart();state.plateDirty=false;}
   else if(state.cart?.items?.length)adoptCartAsPlate(state.cart);
@@ -1945,7 +1960,7 @@ async function renderDrawer(){
    +`<div class="totalrow"><span>Total</span><span class="amt">${money(cart.total)}</span></div>
      <div class="budgetline">~${cart.total_calories_kcal} kcal · ${state.profile.budget>=1000000?'No budget limit set':(cart.total<=state.profile.budget?'Inside':'Over')+' your '+money(state.profile.budget)+' budget'}</div>
      <button class="bigbtn" id="reviewBtn">Review and order</button>`
-   :emptyState('There is nothing in the cart','Tell Genie what you are craving, or add from Claude — it will show up here.','○')}`;
+   :emptyState('There is nothing in the cart','Tell Genie what you are craving — it will show up here.','○')}`;
  d.querySelector('[data-close]').onclick=closeOverlays;
  d.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
   await api(`/api/cart/add?dish_id=${encodeURIComponent(b.dataset.remove)}&operation=remove`,{method:'POST'});

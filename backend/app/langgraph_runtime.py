@@ -911,6 +911,20 @@ class GenieRuntime:
                     message = improved
                     text = message.casefold().strip(' ?.!\n')
 
+            # Session budget: stated once ("methai under 100"), it
+            # stays until changed or explicitly cleared — later turns
+            # ("no peanut, sweet dikhao", protein ask) must not
+            # silently drop it and serve over-budget cards.
+            if re.search(r'\b(budget\s+(hatao|hatado|clear|remove)|'
+                         r'no\s+budget|bina\s+budget|budget\s+nahi)\b',
+                         text):
+                session['budget'] = None
+            elif _budget_from_message(message):
+                session['budget'] = _budget_from_message(message)
+            if service.calorie_cap_from_message(message):
+                session['max_kcal'] = \
+                    service.calorie_cap_from_message(message)
+
             # Remember a named dish + budget even when the sentence
             # around it is an injection the agent refuses, so a city
             # correction next turn continues that exact ask.
@@ -1070,7 +1084,8 @@ class GenieRuntime:
                                        exclude_words=()):
                     result = await run_in_threadpool(
                         service.search_restaurants, profile, query,
-                        None, False, None, None, city, 30, None,
+                        None, False, session.get('budget'), None,
+                        city, 30, None,
                         location[0] if location else None,
                         location[1] if location else None)
                     cards = [
@@ -1184,7 +1199,8 @@ class GenieRuntime:
                         (session['last_ask'].get('query') or '') \
                         .casefold() == excluded.casefold():
                     session['last_ask'] = {
-                        'query': 'tasty', 'budget': None,
+                        'query': 'tasty',
+                        'budget': session.get('budget'),
                         'city': eff_city, 'cheaper': False}
                 session['last_search'] = (
                     {'query': 'tasty', 'suggestions': cards}
@@ -1809,7 +1825,8 @@ class GenieRuntime:
                                or profile.get('city'))
                 result = await run_in_threadpool(
                     service.search_restaurants, profile, query, None,
-                    False, _budget_from_message(message), None,
+                    False, (_budget_from_message(message)
+                            or session.get('budget')), None,
                     search_city, 30, None,
                     location[0] if location else None,
                     location[1] if location else None)
@@ -1826,7 +1843,8 @@ class GenieRuntime:
                     session['last_category'] = None
                     session['last_ask'] = {
                         'query': availability['canonical'],
-                        'budget': _budget_from_message(message),
+                        'budget': (_budget_from_message(message)
+                                   or session.get('budget')),
                         'city': search_city, 'cheaper': False}
                     session['blocked_sweets'] = []
                     if suggestions:
@@ -1882,7 +1900,8 @@ class GenieRuntime:
                     'sweet' if query == 'sweet' else None)
                 session['last_ask'] = {
                     'query': query,
-                    'budget': _budget_from_message(message),
+                    'budget': (_budget_from_message(message)
+                                   or session.get('budget')),
                     'city': None, 'cheaper': False}
                 session['blocked_sweets'] = (
                     blocked if query == 'sweet' and not suggestions
@@ -1988,24 +2007,48 @@ class GenieRuntime:
                 if modifier['spicy_wala'] and 'spicy' not in query:
                     query += ' spicy'
                 budget = modifier['budget']
+                city_changed = bool(
+                    modifier['city'] and modifier['city'] != (
+                        last_ask.get('city') or profile.get('city')))
+                if city_changed:
+                    # New city = new search context: a stale session
+                    # budget from the old city must not empty it.
+                    session['budget'] = budget
                 if budget is None and modifier['cheaper']:
                     prices = [d['price'] for d in
                               (session.get('last_search') or {})
                               .get('suggestions') or [] if d.get('price')]
                     budget = (min(prices) - 1 if prices
+                              else None if city_changed
                               else last_ask.get('budget'))
-                if budget is None:
+                if budget is None and not city_changed:
                     budget = last_ask.get('budget')
                 ask = {'query': query, 'budget': budget,
                        'city': modifier['city'] or last_ask.get('city'),
                        'cheaper': modifier['cheaper']}
             elif llm_ask:
                 ask = llm_ask
+                if ask.get('budget') is None:
+                    ask['budget'] = session.get('budget')
             elif category and not modifier:
                 ask = {'query': category,
-                       'budget': _budget_from_message(message),
+                       'budget': (_budget_from_message(message)
+                                  or session.get('budget')),
                        'city': service.city_in_message(message),
-                       'cheaper': False}
+                       'cheaper': service.cheapest_intent(message),
+                       'max_kcal': (
+                           service.calorie_cap_from_message(message)
+                           or session.get('max_kcal'))}
+            elif service.cheapest_intent(message) and not modifier:
+                # "sabse sasta khana dikhao": deterministic cheapest
+                # search, cards price-ascending, text names the same
+                # first cards — never an LLM gallery in random order.
+                ask = {'query': category or 'tasty',
+                       'budget': (_budget_from_message(message)
+                                  or session.get('budget')),
+                       'city': service.city_in_message(message),
+                       'cheaper': True,
+                       'max_kcal': session.get('max_kcal')}
             if ask:
                 ask_extra = ({'intent_source': 'llm',
                               'intent_provider': ask['intent_provider'],
@@ -2020,8 +2063,14 @@ class GenieRuntime:
                     (ask['city'] or session.get('chat_city')
                      or profile.get('city')), 30, None,
                     location[0] if location else None,
-                    location[1] if location else None)
+                    location[1] if location else None,
+                    max_kcal=ask.get('max_kcal'))
                 suggestions = _suggestions_from_search(result)
+                if ask.get('max_kcal'):
+                    suggestions = [
+                        d for d in suggestions
+                        if (d.get('calories_kcal') or 0)
+                        <= ask['max_kcal']]
                 if ask['cheaper']:
                     suggestions.sort(key=lambda d: d.get('price') or 0)
                 blocked = result.get('blocked_matches') or []
@@ -2093,6 +2142,33 @@ class GenieRuntime:
                                f'{examples}.')
                         return deterministic(
                             yes, suggestions=suggestions,
+                            blocked=blocked, extra=ask_extra)
+                    if ask['cheaper']:
+                        # Text top-3 = first three cards, same order.
+                        top = ', '.join(
+                            f"{(d.get('name') or '').split(' (')[0]} "
+                            f"₹{d.get('price')}"
+                            for d in suggestions[:3])
+                        return deterministic(
+                            (f'Sabse sasta pehle: {top}. '
+                             'Cards bhi isi order me hain.'
+                             if mirror or re.search(
+                                 r'\b(sabse|sasta|sasti|dikhao)\b',
+                                 text) else
+                             f'Cheapest first: {top}. '
+                             'The cards are in the same order.'),
+                            suggestions=suggestions,
+                            blocked=blocked, extra=ask_extra)
+                    if ask.get('max_kcal'):
+                        return deterministic(
+                            (f'Yeh rahe {label} options{under}, '
+                             f"sab {ask['max_kcal']} calorie ke "
+                             'andar. Cards me dekhiye.'
+                             if mirror else
+                             f'Here are {label} options{under}, '
+                             f"all within {ask['max_kcal']} "
+                             'calories. See the cards.'),
+                            suggestions=suggestions,
                             blocked=blocked, extra=ask_extra)
                     return deterministic(
                         replies[variant],
@@ -2179,7 +2255,8 @@ class GenieRuntime:
                 session['last_category'] = category
                 session['last_ask'] = {
                     'query': category,
-                    'budget': _budget_from_message(message),
+                    'budget': (_budget_from_message(message)
+                                   or session.get('budget')),
                     'city': None, 'cheaper': False}
                 if not out.get('suggestions'):
                     # New category, no results: old cards are dead context.

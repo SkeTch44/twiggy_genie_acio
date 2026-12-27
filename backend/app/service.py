@@ -333,10 +333,15 @@ def dish_availability(message):
         return None  # pure category ask: sweet/tasty/protein/...
     if category_of(message) and all(
             category_of(token) or token in (
-                'khani', 'khana', 'khane', 'wala', 'wali')
+                'khani', 'khana', 'khane', 'wala', 'wali', 'ke',
+                'andar', 'ander', 'calorie', 'calories', 'kcal',
+                'chahiye', 'under', 'below', 'within', 'tak',
+                'high', 'low', 'kam', 'zyada', 'wala', 'wali')
+            or token.isdigit()
             for token in content):
-        return None  # category ask with typo ("methaii khani hai"),
-        # not an absent named dish
+        return None  # category ask with typo ("methaii khani hai")
+        # or nutrition ask ("protein wala khana chahiye, 500 calorie
+        # ke andar"), not an absent named dish
     bases = sorted({_base_name(d['name']) for d in store.dishes},
                    key=len, reverse=True)
     for base in bases:
@@ -493,10 +498,27 @@ def negative_query(message=''):
     it keeps its normal route with restrictions applied.
     Returns {'excluded', 'kind', 'category', 'dish', 'allergen'}.
     """
-    text = ' '.join(re.sub(r"[^a-z ]+", ' ',
-                           (message or '').casefold()
-                           .replace("don't", 'do not')
-                           .replace('dont', 'do not')).split())
+    raw = (message or '').casefold().replace("don't", 'do not') \
+        .replace('dont', 'do not')
+    # Compound ask: a negative clause plus a positive clause wants
+    # the positive thing ("no peanut, sweet dikhao" = sweet without
+    # peanut), never exclusion of the positive category. The comma
+    # is the signal, so check clauses before punctuation is stripped.
+    clauses = [c.strip() for c in re.split(r'[,;]|\b(?:aur|and|but|lekin)\b', raw)
+               if c.strip()]
+    if len(clauses) > 1:
+        def _is_negative_clause(clause):
+            return bool(re.search(
+                r'\b(no|not|without|bina|nahi|nahin|mat)\b', clause))
+        def _is_positive_clause(clause):
+            return not _is_negative_clause(clause) and bool(
+                category_of(clause) or dish_mention(clause)
+                or re.search(r'\b(dikhao|chahiye|khana|kuch)\b', clause)
+                and (category_of(clause) or dish_mention(clause)))
+        if any(_is_negative_clause(c) for c in clauses) and \
+                any(_is_positive_clause(c) for c in clauses):
+            return None
+    text = ' '.join(re.sub(r"[^a-z ]+", ' ', raw).split())
     negated = None
     match = re.match(
         r'^(?:mujhe nahi chahiye|mujhe nahin chahiye|'
@@ -505,7 +527,13 @@ def negative_query(message=''):
     if match:
         negated = match.group(1)
     else:
-        match = re.match(r'^(.+?)\s+(?:nahi|nahin)\s+chahiye$', text)
+        # Both word orders: "spicy nahi chahiye", "mujhe spicy nahi
+        # chahiye", "spicy mat do/dikhao/chahiye", bare "spicy nahi".
+        match = re.match(
+            r'^(?:mujhe\s+)?(.+?)\s+(?:'
+            r'(?:nahi|nahin)\s+chahiye|'
+            r'mat\s+(?:chahiye|do|dikhao|batao|lana|karo)|'
+            r'nahi|nahin|mat)$', text)
         if match:
             negated = match.group(1)
     if not negated:
@@ -528,6 +556,11 @@ def negative_query(message=''):
                      if re.search(rf'\b{re.escape(w)}\b', core)), None)
     ingredient = next((w for w in core.split()
                        if w in _INGREDIENT_WORDS), None)
+    # "no peanut sweet dikhao" (no comma): allergen exclusion plus a
+    # positive category ask with a show-me verb is not exclusion-only.
+    if allergen and category and re.search(
+            r'\b(dikhao|dikha|batao|show)\b', text):
+        return None
     rest = core
     for pattern in _CATEGORIES:
         rest = re.sub(pattern[1], ' ', rest)
@@ -696,11 +729,42 @@ def category_of(message=''):
 
 def budget_from_message(message=''):
     text = (message or '').casefold()
+    # A calorie cap is not a rupee budget: "500 calorie ke andar"
+    # must not become a ₹500 budget.
+    text = re.sub(r'\d{2,5}\s*(?:kcal|calories?)\b[^,;]*', ' ', text)
+    text = re.sub(r'(?:under|below|within|max|maximum)\s*\d{2,5}\s*'
+                  r'(?:kcal|calories?)\b', ' ', text)
     match = (re.search(r'(?:under|below|within|₹|rs\.?)\s*₹?\s*(\d{2,5})', text)
              or re.search(r'(\d{2,5})\s*(?:ke andar|ke ander|tak|rupees?|rs\.?)\b', text)
              or (re.search(r'(\d{2,5})\s+(?:ki|ka)\b', text)
                  if category_of(text) else None))
     return int(match.group(1)) if match else None
+
+
+def calorie_cap_from_message(message=''):
+    """Explicit calorie ceiling: "500 calorie ke andar", "under
+    500 kcal", "max 400 calories". None when not stated."""
+    text = (message or '').casefold()
+    match = (re.search(r'(\d{2,5})\s*(?:kcal|calories?)\s*'
+                       r'(?:ke andar|ke ander|tak|under|below|within|max)?\b',
+                       text)
+             or re.search(r'(?:under|below|within|max|maximum)\s*'
+                          r'(\d{2,5})\s*(?:kcal|calories?)\b', text))
+    if not match:
+        return None
+    cap = int(match.group(1))
+    return cap if 50 <= cap <= 3000 else None
+
+
+def cheapest_intent(message=''):
+    """Cheapest-first ask: "sabse sasta khana dikhao", "cheapest
+    options", "lowest price wala". Cards must sort price-ascending
+    and the reply text must name the same first cards."""
+    text = (message or '').casefold()
+    return bool(re.search(
+        r'\b(sabse\s+(sasta|sasti|kam\s+price)|cheapest|'
+        r'lowest\s+price|kam\s+price\s+wala|sasta\s+khana|'
+        r'sasti\s+dish|budget\s+me\s+sabse)\b', text))
 
 
 def modifier_only(message=''):
@@ -1789,7 +1853,7 @@ def _public_dish(d):
 # ---------- exactly seven MCP tools ----------
 def search_restaurants(user, query='', cuisine=None, veg_only=False,
                        max_price=None, min_rating=None, city=None, limit=10,
-                       max_eta_min=None, lat=None, lng=None):
+                       max_eta_min=None, lat=None, lng=None, max_kcal=None):
     if (lat is None) != (lng is None) or (
             lat is not None and not _valid_coords(lat, lng)):
         return {'error': 'invalid_location',
@@ -1859,6 +1923,8 @@ def search_restaurants(user, query='', cuisine=None, veg_only=False,
             if low_cal and (kcal > 350
                             or _base_name(d['name']) in DESSERT_BASES):
                 continue
+            if max_kcal is not None and kcal > max_kcal:
+                continue  # explicit calorie ceiling, hard filter
             if d['price'] > price_cap:
                 if sweet and (nearest_dessert is None
                               or d['price'] < nearest_dessert['price']):
