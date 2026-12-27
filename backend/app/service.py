@@ -1061,21 +1061,58 @@ class Store:
 
     # ---------- deletable chat history ----------
     def list_chats(self, user):
+        now = time.time()
         with self.engine.connect() as conn:
-            return [{k: row[k] for k in
-                     ('id', 'title', 'messages', 'created_at', 'updated_at')}
-                    for row in conn.execute(
-                        select(db.chat_sessions).where(
-                            db.chat_sessions.c.user_id == user['id'])
-                        .order_by(db.chat_sessions.c.updated_at.desc())
-                    ).mappings()]
+            chats = [{k: row[k] for k in
+                      ('id', 'title', 'messages', 'created_at',
+                       'updated_at')}
+                     for row in conn.execute(
+                         select(db.chat_sessions).where(
+                             db.chat_sessions.c.user_id == user['id'])
+                         .order_by(db.chat_sessions.c.updated_at.desc())
+                     ).mappings()]
+        # Card images live 10 minutes: long enough to finish the
+        # order, then history returns to text only.
+        for chat in chats:
+            for m in chat.get('messages') or []:
+                if (m.get('suggestions_expires_at') or 0) <= now:
+                    m.pop('suggestions', None)
+                    m.pop('suggestions_expires_at', None)
+        return chats
 
     def save_chat(self, user, chat_id, title, messages):
         now = time.time()
-        messages = [m for m in (messages or [])
-                    if isinstance(m, dict) and m.get('role') in
-                    ('user', 'assistant') and isinstance(m.get('text'), str)
-                    ][-100:]
+        card_fields = ('id', 'restaurant_id', 'name', 'price',
+                       'calories_kcal', 'protein_g', 'rating', 'eta_min',
+                       'veg_type', 'jain_friendly', 'eligible',
+                       'restaurant_name', 'cuisine', 'city',
+                       'distance_km', 'travel_minutes', 'image')
+        clean = []
+        for m in (messages or []):
+            if not (isinstance(m, dict) and m.get('role') in
+                    ('user', 'assistant')
+                    and isinstance(m.get('text'), str)):
+                continue
+            item = {'role': m['role'], 'text': m['text']}
+            # Photo cards belong to the assistant message that showed
+            # them, so reopening the chat (or logging back in) brings
+            # the images back instead of text only.
+            cards = m.get('suggestions')
+            expires = m.get('suggestions_expires_at')
+            if not isinstance(expires, (int, float)) or isinstance(
+                    expires, bool):
+                expires = now + 600
+            if (m['role'] == 'assistant' and isinstance(cards, list)
+                    and expires > now):
+                item['suggestions'] = [
+                    {k: c.get(k) for k in card_fields}
+                    for c in cards[:6] if isinstance(c, dict)
+                    and c.get('id') and c.get('name')]
+                if item['suggestions']:
+                    item['suggestions_expires_at'] = min(
+                        expires, now + 600)
+            clean.append(item)
+        messages = clean[-100:]
         title = (title or 'New chat').strip()[:80] or 'New chat'
         with self.engine.begin() as conn:
             existing = conn.execute(select(db.chat_sessions).where(

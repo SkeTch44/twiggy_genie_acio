@@ -779,7 +779,10 @@ function loadChat(id){
  const chat=state.chats.find(c=>c.id===id);if(!chat)return;
  state.currentChatId=id;resetChatView();state.currentChatId=id;
  $('#threadTitle').textContent=chatLabel(chat);
- for(const m of chat.messages||[])addMsg(m.role==='user'?'user':'genie',m.text);
+ for(const m of chat.messages||[]){
+  addMsg(m.role==='user'?'user':'genie',m.text);
+  if(m.suggestions?.length&&(m.suggestions_expires_at||0)*1000>Date.now())
+   renderSuggestionGallery(m.suggestions,{},m.suggestions_expires_at);}
  renderChats();
 }
 async function deleteChat(id){
@@ -1041,12 +1044,18 @@ async function streamAndRender(text,ask){
  if(out?.preview){state.preview=out.preview;state.previewFromChat=true;state.step='review';showReview(out.preview);}
  else if(out?.suggestions?.length)renderSuggestionGallery(out.suggestions,ask);
 }
-function renderSuggestionGallery(dishes,ask={}){
+function renderSuggestionGallery(dishes,ask={},expiresAt=null){
  state.step='cards_shown';state.lastSuggestions=dishes;
  const wrap=addHTML(`<div class="gallery-wrap"><div class="gallery">${dishes.map((d,i)=>bannerHTML(d,i)).join('')}</div>
   <div class="gal-nav"><button class="gal-btn" data-gal="-1" aria-label="Previous dishes">‹</button>
   <div class="gal-dots">${dishes.map((_,i)=>`<i class="${i===0?'on':''}"></i>`).join('')}</div>
   <button class="gal-btn" data-gal="1" aria-label="More dishes">›</button></div></div>`);
+ const expiry=expiresAt||(Date.now()/1000+600);
+ wrap.dataset.suggestions=JSON.stringify(dishes.slice(0,6));
+ wrap.dataset.expiresAt=expiry;
+ // Images stay 10 minutes, enough to complete the order, then go.
+ setTimeout(()=>wrap.remove(),
+  Math.max(0,expiry*1000-Date.now()));
  bindOrderButtons(wrap);
  const gal=wrap.querySelector('.gallery');
  wrap.querySelectorAll('[data-gal]').forEach(b=>b.onclick=()=>gal.scrollBy({left:+b.dataset.gal*356,behavior:'smooth'}));
@@ -1434,8 +1443,18 @@ async function handleUserText(text){
  }catch(e){clearStatus();userEl.classList.add('failed');addMsg('genie',cleanReply(e.message));}
  finally{userEl.classList.remove('pending');state.busy=false;$('#send').disabled=false;
   const current=state.chats.find(c=>c.id===state.currentChatId);
-  if(current){current.messages=[...document.querySelectorAll('#chat .msg')].map(el=>({
-   role:el.classList.contains('user')?'user':'assistant',text:el.innerText.trim()})).filter(m=>m.text);
+  if(current){const msgs=[];
+   for(const el of document.querySelectorAll('#chat > *')){
+    if(el.classList.contains('msg')){
+     const text=el.innerText.trim();
+     if(text)msgs.push({role:el.classList.contains('user')?'user':'assistant',text});}
+    else if(el.classList.contains('gallery-wrap')&&el.dataset.suggestions){
+     // Cards save with the assistant message above them, so the
+     // images return when this chat is reopened or after re-login.
+     const last=[...msgs].reverse().find(m=>m.role==='assistant');
+     if(last)try{last.suggestions=JSON.parse(el.dataset.suggestions);
+      last.suggestions_expires_at=Number(el.dataset.expiresAt)||null;}catch(e){}}}
+   current.messages=msgs;
    saveCurrentChat();}}
 }
 /* ---------- ordering + payment ---------- */
@@ -1747,6 +1766,11 @@ async function placeOrder(method,reviewEl){
    eta_min:out.eta_min,remaining_eta_min:out.remaining_eta_min,
    estimated_delivery_at:out.estimated_delivery_at};
   state.preview=null;state.lastSuggestions=[];state.plateItems=[];state.cart={items:[],total:0,total_calories_kcal:0};refreshHeader();
+  document.querySelectorAll('#chat .gallery-wrap').forEach(el=>el.remove());
+  const doneChat=state.chats.find(c=>c.id===state.currentChatId);
+  if(doneChat){for(const m of doneChat.messages||[]){
+    delete m.suggestions;delete m.suggestions_expires_at;}
+   saveCurrentChat();}
   reviewEl?.querySelectorAll('button').forEach(b=>b.disabled=true);
   addMsg('genie',method==='qr'
    ?`Paid by QR (demo) — ${money(total)}. Order ID: ${out.order_id}. Your food is being made.`

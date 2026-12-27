@@ -671,10 +671,16 @@ class GenieRuntime:
                                 {'id': user_id}) if c['id'] == chat_id), None)
                         messages = list((existing or {}).get('messages')
                                         or [])
+                        assistant = {'role': 'assistant',
+                                     'text': out.get('reply') or ''}
+                        if out.get('suggestions'):
+                            assistant['suggestions'] = \
+                                out['suggestions'][:6]
+                            assistant['suggestions_expires_at'] = \
+                                time.time() + 600
                         messages += [
                             {'role': 'user', 'text': message},
-                            {'role': 'assistant',
-                             'text': out.get('reply') or ''}]
+                            assistant]
                         # History title = first query asked in this
                         # chat, truncated; never a date, never last msg.
                         first_query = next(
