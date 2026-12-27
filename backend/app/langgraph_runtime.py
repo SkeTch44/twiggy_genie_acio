@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import random
 import re
 import time
 from .langgraph_agent import (
@@ -718,8 +719,13 @@ class GenieRuntime:
                     'model_provider': 'deterministic', **extra})
 
             def clarify():
-                session['clarify_turn'] = \
-                    session.get('clarify_turn', 0) + 1
+                # Rotation used to start at variant 0 in every fresh
+                # session, so the first unclear message always got
+                # the identical "I want to get this right" line.
+                # Start at a random variant; still rotate from there.
+                if 'clarify_turn' not in session:
+                    session['clarify_turn'] = random.randrange(3)
+                session['clarify_turn'] += 1
                 return deterministic(service.clarify_reply(
                     message, hinglish,
                     variant=session['clarify_turn'] - 1))
@@ -887,6 +893,175 @@ class GenieRuntime:
                      f'Done — your city is now {new_city}. '
                      f'Search will show {new_city} options.'),
                     extra={'profile_city': new_city})
+            # Correction / negative queries continue the conversation;
+            # they never fall into unclear -> generic clarify, and
+            # never serve the thing the user just refused.
+            correction = service.city_correction(message)
+            negative = service.negative_query(message)
+            if correction or negative:
+                friend = session.get('pending_friend_order') or {}
+                eff_city = (friend.get('city')
+                            or session.get('chat_city')
+                            or profile.get('city'))
+
+                async def alternatives(query, city, exclude_bases=(),
+                                       exclude_words=()):
+                    result = await run_in_threadpool(
+                        service.search_restaurants, profile, query,
+                        None, False, None, None, city, 30, None,
+                        location[0] if location else None,
+                        location[1] if location else None)
+                    cards = [
+                        s for s in _suggestions_from_search(result)
+                        if (s.get('name') or '').split(' (')[0]
+                        not in exclude_bases
+                        and not any(w in (s.get('name') or '')
+                                    .casefold()
+                                    for w in exclude_words)]
+                    return cards, result.get('blocked_matches') or []
+
+                if correction and correction.get('not_city'):
+                    rejected = correction['not_city']
+                    options = ', '.join(
+                        c for c in service._CITIES if c != rejected)
+                    return deterministic(
+                        (f'Theek hai, {rejected} nahi. Kaunsi city '
+                         f'use karun — {options}?' if mirror else
+                         f'Got it, not {rejected}. Which city should '
+                         f'I use — {options}?'),
+                        extra={'city_correction': correction})
+                if correction:
+                    city = correction['city']
+                    session['chat_city'] = city
+                    ask = session.get('last_ask') or {}
+                    if friend:
+                        session['pending_friend_order'] = {
+                            'city': city}
+                        return deterministic(
+                            (f'Sorry — {city}, samajh gaya. Dost ke '
+                             f'liye {city} me order karte hain. Uske '
+                             'liye kya khana hai? Dish ya craving '
+                             'bataiye, diet/allergy/budget bhi agar '
+                             'hai to.' if mirror else
+                             f'Sorry — {city}, got it. Ordering for '
+                             f'your friend in {city}. What would she '
+                             'like? Tell me a dish or craving, plus '
+                             'her diet, allergy or budget if any.'),
+                            extra={'friend_order': {'city': city},
+                                   'city_correction': correction})
+                    if ask.get('query'):
+                        cards, blocked = await alternatives(
+                            ask['query'], city)
+                        session['last_ask'] = {**ask, 'city': city}
+                        session['last_search'] = (
+                            {'query': ask['query'],
+                             'suggestions': cards} if cards else None)
+                        if cards:
+                            return deterministic(
+                                (f'Sorry — {city}, samajh gaya. '
+                                 f"{ask['query']} {city} me ye "
+                                 'options hain:' if mirror else
+                                 f'Sorry — {city}, got it. Here is '
+                                 f"{ask['query']} in {city}:"),
+                                suggestions=cards, blocked=blocked,
+                                extra={'city_correction': correction})
+                        return deterministic(
+                            (f'Sorry — {city}, samajh gaya, lekin '
+                             f"{ask['query']} {city} me available "
+                             'nahi hai. Kuch aur bataiye, wahi '
+                             'dhoondhta hoon.' if mirror else
+                             f'Sorry — {city}, got it, but '
+                             f"{ask['query']} is not available in "
+                             f'{city}. Tell me something else and I '
+                             'will find it there.'),
+                            blocked=blocked,
+                            extra={'city_correction': correction})
+                    return deterministic(
+                        (f'Samajh gaya — {city}. Wahan kya khana '
+                         'hai? Dish ya craving bataiye.'
+                         if mirror else
+                         f'Got it — {city}. What would you like to '
+                         'eat there? Tell me a dish or a craving.'),
+                        extra={'city_correction': correction})
+                # Negative / exclusion: acknowledge, apply, offer
+                # alternatives that exclude the refused thing.
+                excluded = negative['excluded']
+                session.setdefault('exclusions', [])
+                if excluded not in session['exclusions']:
+                    session['exclusions'].append(excluded)
+                if negative['kind'] == 'category' and \
+                        negative['category'] == 'spicy':
+                    cards, blocked = await alternatives(
+                        'tasty', eff_city,
+                        exclude_bases=service.SPICY_BASES)
+                    label = 'non-spicy'
+                elif negative['kind'] == 'category' and \
+                        negative['category'] == 'sweet':
+                    cards, blocked = await alternatives(
+                        'tasty', eff_city,
+                        exclude_bases=service.DESSERT_BASES)
+                    label = 'non-sweet'
+                elif negative['kind'] == 'ingredient':
+                    # No ingredient-level data: never claim a dish is
+                    # onion-free. Jain is the honest closest route.
+                    cards, blocked = await alternatives(
+                        'jain', eff_city)
+                    label = 'jain'
+                elif negative['kind'] == 'dish':
+                    cards, blocked = await alternatives(
+                        'tasty', eff_city,
+                        exclude_words=(excluded.casefold(),))
+                    label = 'other'
+                else:  # allergen: guardrails already block it in code
+                    prev = (session.get('last_ask') or {}).get('query')
+                    cards, blocked = await alternatives(
+                        prev if prev and prev.casefold()
+                        != excluded.casefold() else 'tasty', eff_city)
+                    label = f'{excluded}-free'
+                if session.get('last_ask') and \
+                        (session['last_ask'].get('query') or '') \
+                        .casefold() == excluded.casefold():
+                    session['last_ask'] = {
+                        'query': 'tasty', 'budget': None,
+                        'city': eff_city, 'cheaper': False}
+                session['last_search'] = (
+                    {'query': 'tasty', 'suggestions': cards}
+                    if cards else None)
+                if negative['kind'] == 'ingredient':
+                    reply = (
+                        f'Theek hai — {excluded} nahi. Sach ye hai '
+                        'ki mere paas ingredient-level data nahi hai, '
+                        f'isliye kisi dish ko {excluded}-free bolkar '
+                        'jhooth nahi bolunga. Jain options aam taur '
+                        'par pyaaz-lehsun bina bante hain — ye '
+                        'dekhiye, aur order se pehle restaurant se '
+                        'confirm kar lena.' if mirror else
+                        f'Got it — no {excluded}. Honestly, I do '
+                        'not have ingredient-level data, so I will '
+                        f'not claim any dish is {excluded}-free. '
+                        'Jain options are usually made without '
+                        'onion and garlic — here are some; please '
+                        'confirm with the restaurant before '
+                        'ordering.')
+                elif cards:
+                    reply = (
+                        f'Theek hai — {excluded} nahi. Ye {label} '
+                        'options dekhiye:' if mirror else
+                        f'Okay — no {excluded}. Here are {label} '
+                        'options instead:')
+                else:
+                    reply = (
+                        f'Theek hai — {excluded} nahi, note kar '
+                        'liya. Abhi koi safe alternative nahi mil '
+                        'raha; dish ya craving bataiye, wahi '
+                        'dhoondhta hoon.' if mirror else
+                        f'Okay — no {excluded}, noted. I cannot '
+                        'find a safe alternative right now; tell '
+                        'me a dish or craving and I will look '
+                        'for that.')
+                return deterministic(
+                    reply, suggestions=cards, blocked=blocked,
+                    extra={'negative': negative})
             if service.classify_intent(message)['kind'] == \
                     'delivery_partner':
                 order = latest.get('order')
@@ -1083,7 +1258,17 @@ class GenieRuntime:
                     text))
             def city_conflict(city):
                 if (not city or city == profile.get('city')
-                        or session.get('chat_city') == city):
+                        or session.get('chat_city') == city
+                        or (session.get('pending_friend_order') or {})
+                        .get('city') == city):
+                    return None
+                if re.search(r'\b(order for|for my fr(?:iend|ind)|'
+                             r'meri dost|mere dost|dost ke liye|'
+                             r'she lives|he lives|lives in)\b', text):
+                    # Ordering for someone in another city: use her
+                    # city for this chat, taste city untouched.
+                    session['pending_friend_order'] = {'city': city}
+                    session['chat_city'] = city
                     return None
                 session['pending_city_request'] = {
                     'city': city, 'message': message}
@@ -1250,11 +1435,12 @@ class GenieRuntime:
                     'restrictions, and the host checks out.',
                     extra={'group_order': True})
             if route0['kind'] == 'friend_order':
-                conflict = city_conflict(route0.get('city'))
-                if conflict:
-                    return conflict
+                # The friend's city is not the user's taste city:
+                # never ask to change taste, never silently use the
+                # profile city when she stated hers (Bangalore).
                 city = route0.get('city') or profile.get('city')
                 session['pending_friend_order'] = {'city': city}
+                session['chat_city'] = city
                 return deterministic(
                     (f'Theek hai, dost ke liye {city} me order karte '
                      'hain. Uske liye kya khana hai? Dish ya craving '
@@ -1440,7 +1626,8 @@ class GenieRuntime:
                 conflict = city_conflict(explicit_city)
                 if conflict:
                     return conflict
-                search_city = explicit_city or profile.get('city')
+                search_city = (explicit_city or session.get('chat_city')
+                               or profile.get('city'))
                 result = await run_in_threadpool(
                     service.search_restaurants, profile, query, None,
                     False, _budget_from_message(message), None,
@@ -1651,7 +1838,8 @@ class GenieRuntime:
                 result = await run_in_threadpool(
                     service.search_restaurants, profile, ask['query'], None,
                     False, ask['budget'], None,
-                    ask['city'] or profile.get('city'), 30, None,
+                    (ask['city'] or session.get('chat_city')
+                     or profile.get('city')), 30, None,
                     location[0] if location else None,
                     location[1] if location else None)
                 suggestions = _suggestions_from_search(result)
@@ -1718,7 +1906,8 @@ class GenieRuntime:
                         examples = ', '.join(dict.fromkeys(
                             (d.get('name') or '').split(' (')[0]
                             for d in suggestions[:3]))
-                        city = ask['city'] or profile.get('city')
+                        city = (ask['city'] or session.get('chat_city')
+                                or profile.get('city'))
                         yes = (f'Haan, {label} {city} me hai: {examples}.'
                                if mirror or 'hai' in text else
                                f'Yes — {label} is available in {city}: '
@@ -1742,7 +1931,8 @@ class GenieRuntime:
                          f"₹{nearest['price']} me." if hinglish else
                          f"No sweet fits that budget. The closest sweet is "
                          f"{nearest['name']} at ₹{nearest['price']}."))
-                city = ask['city'] or profile.get('city')
+                city = (ask['city'] or session.get('chat_city')
+                                or profile.get('city'))
                 city_empty = city_empty_offer(
                     ask['query'], city, label.title(),
                     hinglish or 'hai' in text)

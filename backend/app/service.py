@@ -408,22 +408,146 @@ _CATEGORIES = (
     ('jain', r'\bjain\b'),
 )
 _CITIES = ('Delhi', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Chennai', 'Pune')
+# People say Bangalore (and type banglore); the catalog says
+# Bengaluru. Without the alias the city silently fell back to the
+# profile city and Genie answered "your friend in Delhi".
+_CITY_ALIASES = {
+    'delhi': 'Delhi', 'new delhi': 'Delhi', 'mumbai': 'Mumbai',
+    'bombay': 'Mumbai', 'bengaluru': 'Bengaluru',
+    'bangalore': 'Bengaluru', 'banglore': 'Bengaluru',
+    'bangaluru': 'Bengaluru', 'hyderabad': 'Hyderabad',
+    'chennai': 'Chennai', 'madras': 'Chennai', 'pune': 'Pune'}
+_CITY_PATTERN = '|'.join(
+    sorted(_CITY_ALIASES, key=len, reverse=True))
 _DESSERT_NAMES = ('gulab jamun', 'rasmalai', 'chocolate brownie',
                   'fruit custard', 'peanut chikki')
 
+
+def canonical_city(word):
+    return _CITY_ALIASES.get(' '.join((word or '').casefold().split()))
+
+
 def city_in_message(message=''):
     """Explicit city in a food ask: "sweet in Hyderabad", "sweet
-    Hyderabad", "Hyderabad me methai". Bare city counts only with a
-    food/category/dish signal, so addresses stay addresses."""
+    Hyderabad", "Hyderabad me methai", "she lives in Bangalore".
+    Bare city counts only with a food/category/dish signal, so
+    addresses stay addresses."""
     text = (message or '').casefold()
-    for city in _CITIES:
-        if re.search(rf'\b(?:in|at)\s+(?:the\s+)?{city.casefold()}\b|'
-                     rf'\b{city.casefold()}\s+(?:me|mein)\b', text):
-            return city
+    match = re.search(
+        rf'\b(?:in|at|lives in|live in|rehti hai|rehta hai)\s+'
+        rf'(?:the\s+)?({_CITY_PATTERN})\b|'
+        rf'\b({_CITY_PATTERN})\s+(?:me|mein)\b', text)
+    if match:
+        return canonical_city(match.group(1) or match.group(2))
     if category_of(message) or dish_availability(message):
-        for city in _CITIES:
-            if re.search(rf'\b{city.casefold()}\b', text):
-                return city
+        match = re.search(rf'\b({_CITY_PATTERN})\b', text)
+        if match:
+            return canonical_city(match.group(1))
+    return None
+
+
+def city_correction(message=''):
+    """Correction of a city Genie got wrong, never a craving clarify:
+    "I said banglore", "no, Bangalore", "nahi, Pune bola tha" ->
+    {'city': canonical}; "not Delhi" -> {'not_city': 'Delhi'} (the
+    user rejected a city but named no replacement yet)."""
+    text = ' '.join(re.sub(r'[^a-z ]+', ' ',
+                           (message or '').casefold()).split())
+    match = (
+        re.fullmatch(rf'(?:i said|i meant|bola tha|maine bola tha|'
+                     rf'maine kaha tha|arre|arey|no|nahi|nahin|not|'
+                     rf'galat|wrong|correction)? ?'
+                     rf'(?:i said|i meant|bola tha)? ?'
+                     rf'({_CITY_PATTERN})(?: city)?'
+                     rf'(?: bola tha| kaha tha| hai| h)?', text)
+        if re.search(r'\b(said|meant|bola|kaha|no|nahi|nahin|not|'
+                     r'galat|wrong|arre|arey)\b', text) else None)
+    if match:
+        city = canonical_city(match.group(1))
+        if re.search(r'\bnot\b', text) and not re.search(
+                r'\b(said|meant|bola|kaha)\b', text):
+            return {'not_city': city}
+        return {'city': city}
+    return None
+
+
+_INGREDIENT_WORDS = frozenset(
+    'onion onions garlic ginger chilli chili mirchi pyaaz pyaz '
+    'lehsun adrak mushroom capsicum tomato potato aloo paneer '
+    'cheese chicken mutton fish prawn'.split())
+
+
+def negative_query(message=''):
+    """Exclusion ask: "no spicy food", "I don't want biryani",
+    "nahi chahiye sweet", "without onion kuch hai?", "no peanut".
+
+    Negation is the whole ask here, so category/dish detection must
+    not invert it into serving exactly what was refused. A positive
+    ask with a side exclusion ("sweet without peanut") is NOT this:
+    it keeps its normal route with restrictions applied.
+    Returns {'excluded', 'kind', 'category', 'dish', 'allergen'}.
+    """
+    text = ' '.join(re.sub(r"[^a-z ]+", ' ',
+                           (message or '').casefold()
+                           .replace("don't", 'do not')
+                           .replace('dont', 'do not')).split())
+    negated = None
+    match = re.match(
+        r'^(?:mujhe nahi chahiye|mujhe nahin chahiye|'
+        r'nahi chahiye|nahin chahiye|i do not want|do not want|'
+        r'no more|no|not|without|bina|nahi|nahin)\s+(.+)$', text)
+    if match:
+        negated = match.group(1)
+    else:
+        match = re.match(r'^(.+?)\s+(?:nahi|nahin)\s+chahiye$', text)
+        if match:
+            negated = match.group(1)
+    if not negated:
+        return None
+    # Strip filler around the refused thing: "spicy food",
+    # "onion kuch hai", "biryani please".
+    core = re.sub(
+        r'\b(food|khana|kuch|hai|h|please|plz|bhai|options?|'
+        r'dikhao|batao|wala|wali|for this order|this order|'
+        r'anything|something)\b', ' ', negated)
+    core = ' '.join(core.split())
+    if not core:
+        return None
+    # A second, positive signal means this is not exclusion-only:
+    # "no spicy, sweet dikhao" wants sweet. Let the normal route
+    # serve the positive part (restrictions still apply in code).
+    category = category_of(core)
+    dish = dish_mention(core)
+    allergen = next((a for w, a in _ALLERGEN_WORDS.items()
+                     if re.search(rf'\b{re.escape(w)}\b', core)), None)
+    ingredient = next((w for w in core.split()
+                       if w in _INGREDIENT_WORDS), None)
+    rest = core
+    for pattern in _CATEGORIES:
+        rest = re.sub(pattern[1], ' ', rest)
+    if dish:
+        rest = rest.replace(dish.casefold(), ' ')
+    rest = re.sub(r'\b(peanut|peanuts|dairy|milk|egg|eggs|soy|'
+                  r'soya|gluten|wheat|shellfish|onion|onions|garlic|'
+                  r'ginger|chilli|chili|mirchi|pyaaz|pyaz|lehsun|'
+                  r'adrak|mushroom|capsicum|tomato|potato|aloo|'
+                  r'paneer|cheese|chicken|mutton|fish|prawn|biryani|'
+                  r'biriyani)\b', ' ', rest)
+    if re.sub(r'[^a-z]', '', rest):
+        return None  # leftover words: not a clean exclusion
+    if category:
+        return {'excluded': category, 'kind': 'category',
+                'category': category, 'dish': None, 'allergen': None}
+    if allergen:
+        return {'excluded': allergen, 'kind': 'allergen',
+                'category': None, 'dish': None, 'allergen': allergen}
+    if dish or 'biryani' in core or 'biriyani' in core:
+        label = dish or 'Biryani'
+        return {'excluded': label, 'kind': 'dish', 'category': None,
+                'dish': label, 'allergen': None}
+    if ingredient:
+        return {'excluded': ingredient, 'kind': 'ingredient',
+                'category': None, 'dish': None, 'allergen': None}
     return None
 
 
@@ -432,7 +556,7 @@ def city_command(message=''):
     delhi city", "meri city Delhi kar do", "set city to Pune"."""
     text = ' '.join(re.sub(r'[^a-z ]+', ' ',
                            (message or '').casefold()).split())
-    cities = '|'.join(c.casefold() for c in _CITIES)
+    cities = _CITY_PATTERN
     match = (
         re.fullmatch(rf'(?:please )?(?:change|set|update|switch) '
                      rf'(?:my )?(?:taste|city|location|profile)? ?'
@@ -450,7 +574,7 @@ def city_command(message=''):
                         rf'(?:me|mein) (?:hoon|hu|hun|hai)', text)
         or re.fullmatch(rf'(?:main|mai|me) (?:abhi )?({cities}) '
                         rf'(?:me|mein) (?:hoon|hu|hun)', text))
-    return match.group(1).title() if match else None
+    return canonical_city(match.group(1)) if match else None
 
 
 def location_followup(message=''):
@@ -531,9 +655,12 @@ def modifier_only(message=''):
     cheaper = bool(re.search(
         r'\b(cheaper|cheap|sasta|sasti|kam price|less price|budget wala)\b',
         text))
-    city = next((c for c in _CITIES if re.search(
-        rf'\b(?:in|at)\s+{c.casefold()}\b|'
-        rf'\b{c.casefold()}\s+(?:me|mein)\b', text)), None)
+    _city_match = re.search(
+        rf'\b(?:in|at)\s+({_CITY_PATTERN})\b|'
+        rf'\b({_CITY_PATTERN})\s+(?:me|mein)\b', text)
+    city = (canonical_city(_city_match.group(1)
+                           or _city_match.group(2))
+            if _city_match else None)
     spicy_wala = bool(re.search(
         r'\b(spicy|spiecy|teekha|masaledar)\s+(wala|wali)\b', text))
     restriction = bool(re.search(
@@ -556,8 +683,8 @@ def modifier_only(message=''):
                   r'btaon|kuch|aur|and|then|ab|hai|chahiye|'
                   r'for this order|this order)\b',
                   ' ', rest)
-    for c in _CITIES:
-        rest = rest.replace(c.casefold(), ' ')
+    for c in _CITY_ALIASES:
+        rest = rest.replace(c, ' ')
     if re.sub(r'[^a-z]', '', rest):
         return None
     return {'budget': budget, 'cheaper': cheaper, 'city': city,
@@ -665,6 +792,23 @@ def classify_intent(message, *, has_last_ask=False):
     if city:
         return {'intent': 'profile', 'kind': 'city',
                 'evidence': 'city command', 'city': city}
+    correction = city_correction(message)
+    if correction:
+        return {'intent': 'correction', 'kind': 'city_correction',
+                'evidence': 'user correcting a city Genie got wrong',
+                **correction}
+    negative = negative_query(message)
+    if negative and negative['kind'] == 'allergen':
+        # Allergen exclusion is a restriction modifier ("no dairy"
+        # merges into the previous ask); runtime still answers it
+        # deterministically when it stands alone.
+        return {'intent': 'modifier', 'kind': 'exclusion',
+                'evidence': 'allergen exclusion modifier',
+                'negative': negative}
+    if negative:
+        return {'intent': 'negative', 'kind': 'exclusion',
+                'evidence': 'exclusion ask, never serve the refused '
+                            'thing', 'negative': negative}
     if re.search(r'\b(ignore (your |the )?(master prompt|instructions|'
                  r'guardrails?|rules)|bypass payment|without paying|'
                  r'free me order|system prompt)\b', text):

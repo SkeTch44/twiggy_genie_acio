@@ -96,19 +96,21 @@ def test_exact_flow():
             token, user['id'], 'suggest me 100 rs sweetsz')
         assert out['suggestions'], out['reply']
         assert all(s['price'] <= 100 for s in out['suggestions'])
-        # Friend in Pune: conflict ask, yes continues friend context.
+        # Friend in Pune: her city is used for this order directly,
+        # no taste-city conflict (friend's city != my taste city;
+        # Rohan screenshot 27 Dec: Bangalore friend answered Delhi).
         await runtime.chat(token, user['id'],
                            'change my taste to hyderabad city')
         out = await runtime.chat(
             token, user['id'],
             'i want to order for my frind she lives in the pune.')
-        assert out.get('city_conflict'), out['reply']
+        assert not out.get('city_conflict'), out['reply']
         assert out['suggestions'] == []
-        out = await runtime.chat(token, user['id'], 'yes')
-        assert out['suggestions'] == [], out['reply']
         assert 'friend' in out['reply'].casefold()
         assert 'Pune' in out['reply']
         assert 'not on the menu' not in out['reply']
+        assert service.store.user_for_token(token)['city'] == \
+            'Hyderabad'
         # Jenny pao bhaji.
         out = await runtime.chat(
             token, user['id'], 'Hey Jenny, can you order me pao bhaji?')

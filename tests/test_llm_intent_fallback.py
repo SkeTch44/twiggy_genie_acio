@@ -140,7 +140,12 @@ def test_invalid_and_timeout_clarify_zero_cards(monkeypatch):
         out = await runtime.chat(
             token, profile['id'], 'kuch accha sa khila do')
         assert out['suggestions'] == []
-        assert 'craving' in out['reply'] or 'khana' in out['reply']
+        # Clarify variants rotate with a random start per session,
+        # so accept any of the Hinglish clarify phrasings.
+        assert any(word in out['reply'] for word in
+                   ('craving', 'khana', 'Meetha', 'bataiye',
+                    'samajh nahi aaya', 'Budget bata')), \
+            out['reply']
     asyncio.run(scenario())
 
     monkeypatch.setenv('GENIE_INTENT_TIMEOUT', '0.05')
