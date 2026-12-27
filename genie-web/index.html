@@ -980,8 +980,29 @@ function isConversational(text){
  let rest=t;for(let i=0;i<4&&rest;i++){const next=rest.replace(new RegExp('^(?:'+conv.source.slice(2,-2)+')\\b ?'),'');if(next===rest)break;rest=next;}
  return !!t&&!rest;
 }
+function backendOwnedAsk(text){
+ // The backend router owns these intents (negation, nutrition,
+ // correction, order-in-city, recipient, cheapest, city aliases):
+ // it has session context, guardrails and the LLM-improve layer.
+ // The frontend duplicate router must defer, never intercept --
+ // "nahi chahiye spicy" / "protein wala khana, 500 calorie ke
+ // andar" were read here as absent dish names and answered
+ // "X is not on the menu here. Closest available: ..." live.
+ const t=' '+text.toLowerCase().replace(/['’]/g,'')+' ';
+ if(/\b(nahi|nahin|no|not|mat|bina|without|dont|never|bilkul nahi|nahi chalega)\b/.test(t))return true;
+ if(/\b(protein|protien|calorie|calories|calori|kcal|low[ -]?cal)\b/.test(t))return true;
+ if(/\b(gluten|sugar|dairy|peanut|egg|soy)[ -]?free\b/.test(t))return true;
+ if(/\b(i said|bola tha|boli thi|arre|correction)\b/.test(t))return true;
+ if(/\b(bangalore|banglore|banglur|bombay|madras|calcutta)\b/.test(t))return true;
+ if(/\b(order|irder|oreder|ordr|oder)\b[^.]*\b(in|me|mein)\s+(delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)\b/.test(t))return true;
+ if(/\b(delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|pune)\s+(me|mein)\b[^.]*\b(order|irder|oreder|ordr|oder)\b/.test(t))return true;
+ if(/\b(friend|dost|someone else|for him|for her|uske liye|unke liye|dost ke liye|meri dost|mere dost|she lives|he lives|lives in)\b/.test(t))return true;
+ if(/\b(sabse sasta|sabse sasti|cheapest|lowest price|budget hatao|budget hata|remove budget|clear budget)\b/.test(t))return true;
+ return false;
+}
 function specificAsk(text){
  if(isConversational(text))return null;
+ if(backendOwnedAsk(text))return null;
  // Named dish ("panner pista sweet", pizza) vs generic category:
  // unavailable dishes get an honest answer + closest, never a repeat
  // of the generic gallery as if it were that dish.
@@ -1094,6 +1115,7 @@ function parseAsk(text){
  const modifierOnly=!!(budget||cheaper||city||spicyWala||restriction)
   &&!rest.replace(/[^a-z]/g,'');
  return {budget:budget?+budget:null,kcal:kcal?+kcal:null,protein,jain,sweet,spicy,specific,category,availability,cityCommand,
+  backendOwned:backendOwnedAsk(text),
   city,cheaper,spicyWala,modifierOnly,
   light:category==='light',query:specific?(specific.available?specific.query:specific.closestQuery).toLowerCase()
     :dish||(sweet?'sweet':spicy?'spicy':protein?'protein':jain?'jain':category||(/(tasty|yummy|popular|best)/.test(t)||budget?'tasty':''))};
@@ -1140,6 +1162,7 @@ function classifyIntent(text,ask=parseAsk(text)){
 }
 async function streamAndRender(text,ask){
  const t=text.toLowerCase();
+ if(ask?.budget)state.lastAsk=ask;
  const out=await streamChat(text);
  if(out?.blocked_matches?.length&&/\b(sweet|dessert|meetha|mithai|methai)\b/.test(t)){
   state.blockedSweets=out.blocked_matches;state.lastSuggestions=[];}
@@ -1530,6 +1553,12 @@ async function handleUserText(text){
   if(await answerOrderQuestion(text))return;
   const rawAsk=parseAsk(text),route=classifyIntent(text,rawAsk);
   if(route==='conversational'||route==='general'||route==='unclear'){
+   await streamAndRender(text,rawAsk);return;}
+  // Backend-owned intents and session-budget persistence live in
+  // the backend router; the frontend search must not intercept
+  // them with stale/no context (see backendOwnedAsk).
+  if(rawAsk.backendOwned
+   ||(route==='food'&&state.lastAsk?.budget&&!rawAsk.budget)){
    await streamAndRender(text,rawAsk);return;}
   const ask=mergeAsk(rawAsk);
   if(ask.city&&ask.city!==state.profile.city&&state.chatCity!==ask.city){
