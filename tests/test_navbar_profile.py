@@ -4,7 +4,8 @@ No permanent sidebar and no top dropdown: a hamburger in the header
 opens a drawer that slides in from the left over the chat, scrim
 behind it. Chat history/new chat/orders/group/taste/Connection/
 location live in that drawer; the header bar itself only carries the
-hamburger, logo, Cart and the profile avatar beside it. Profile shows
+hamburger on the left (no logo icon, no wordmark) and Cart with the
+profile avatar beside it on the right. Profile shows
 name, saved address, orders till now and Log out. Empty cart says so
 in plain words.
 """
@@ -34,8 +35,8 @@ def test_hamburger_opens_left_drawer():
     assert 'id="menuBtn"' in header
     assert 'aria-controls="leftDrawer"' in header
     assert 'aria-expanded="false"' in header
-    # Hamburger sits left of the logo, Cart before the profile avatar.
-    assert header.index('id="menuBtn"') < header.index('logo-mark')
+    # Hamburger first on the left, Cart before profile avatar.
+    assert header.index('id="menuBtn"') < header.index('id="cartBtn"')
     assert header.index('id="cartBtn"') < header.index('id="profileBtn"')
     # Drawer + scrim exist, drawer starts hidden off the left edge.
     assert 'id="drawerScrim"' in HTML
@@ -43,6 +44,23 @@ def test_hamburger_opens_left_drawer():
     assert 'id="drawerClose"' in _drawer()
     assert 'transform:translateX(-105%)' in HTML
     assert '#leftDrawer.open{transform:none' in HTML
+
+
+def test_header_has_no_branding_but_elsewhere_keeps_it():
+    header = _header()
+    # Rohan: "Logo hta do upper se" — no logo icon, no wordmark on top.
+    assert 'logo-mark' not in header
+    assert 'logo-128.webp' not in header
+    assert 'wordmark' not in header
+    assert '#topbar .logo-mark' not in HTML  # orphaned CSS cleaned up
+    assert '#topbar .wordmark' not in HTML
+    # Branding remains in the drawer, Genie avatar, login and favicon.
+    assert 'logo-mark' in _drawer()
+    assert 'class="wordmark">Twiggy <em>Genie</em>' in _drawer()
+    assert '<title>Twiggy Genie' in HTML
+    assert '.msg.genie::before' in HTML and 'logo-128.webp' in HTML
+    assert 'class="auth-logo"' in HTML
+    assert 'rel="icon"' in HTML
 
 
 def test_sidebar_items_live_in_left_drawer():

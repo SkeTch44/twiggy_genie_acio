@@ -25,7 +25,6 @@ button:active{transform:scale(.97)}
 .logo-mark img{width:100%;height:100%;object-fit:cover;display:block}
 .wordmark{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:21px;letter-spacing:-.02em}
 .wordmark em{color:#111111;font-style:normal}
-#topbar .wordmark em{color:#171717}
 .logo-sub{color:#666666;font-size:12.5px;margin:7px 0 14px}
 .newbtn{width:100%;background:#171717;color:#ffffff;font-weight:600;padding:13px;border-radius:999px;font-size:14.5px}
 .newbtn:hover{background:#333333}
@@ -49,7 +48,6 @@ button:active{transform:scale(.97)}
 /* ---------- main thread ---------- */
 main{flex:1;display:flex;flex-direction:column;min-width:0}
 #topbar{display:flex;align-items:center;gap:10px;padding:13px 16px}
-#topbar .logo-mark{display:block}#topbar .wordmark{display:block}
 #cartBtn{position:relative;background:var(--yellow);border-color:var(--yellow);color:#111}
 .cart-badge{background:#171717;color:var(--yellow);border-radius:999px;min-width:21px;height:21px;display:inline-grid;place-items:center;font-size:12px;padding:0 6px;font-weight:800}
 .cart-badge[hidden]{display:none}
@@ -64,7 +62,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .conn-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .toolrow{border:1px solid var(--line);border-radius:16px;padding:14px;background:#fff}
 .toolrow b{font-family:ui-monospace,Menlo,monospace;font-size:14px}
-@media(max-width:760px){#topbar .logo-mark{display:block}#topbar .wordmark{display:block}.conn-grid{grid-template-columns:1fr}.conn-wrap h2{font-size:30px}}
+@media(max-width:760px){.conn-grid{grid-template-columns:1fr}.conn-wrap h2{font-size:30px}}
 #thread{flex:1;overflow-y:auto;padding:34px 44px 26px;scroll-behavior:smooth}
 .thread-inner{max-width:1020px;margin:0 auto}
 #chat{display:flex;flex-direction:column;gap:16px}
@@ -213,10 +211,8 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
  .msg{max-width:86%}
  .paygrid{grid-template-columns:1fr}
  .hint{display:none}
- #topbar .wordmark{font-size:16px;white-space:nowrap;line-height:1.25;padding-bottom:2px}
  #topbar{gap:6px;padding:12px 12px}
  #topbar .pillbtn{white-space:nowrap;padding:8px 10px;font-size:12.5px}
- #topbar .logo-mark{width:30px;height:30px;font-size:16px;flex:none}
 }
 
 /* ---------- dynamic adaptive responses ---------- */
@@ -381,7 +377,7 @@ html{scrollbar-gutter:stable}body{min-width:320px}
  .walksteps{overflow-x:auto}.walkstep{min-width:104px}
  .lineitem{gap:10px}.totalrow .amt{font-size:26px}
 }
-@media(max-width:420px){#topbar .pillbtn{padding:7px 8px;font-size:11.5px}#topbar .wordmark{font-size:14px}
+@media(max-width:420px){#topbar .pillbtn{padding:7px 8px;font-size:11.5px}
  .foodcard,.gallery .foodcard,.skel-card{height:318px;flex-basis:86%}.msg{max-width:82%}}
 
 @media (prefers-reduced-motion:reduce){
@@ -400,8 +396,6 @@ main{width:100%}
 #topbar{position:sticky;top:0;z-index:30;gap:8px;padding:10px 20px;
  background:rgba(255,255,255,.94);backdrop-filter:blur(10px);
  border-bottom:1px solid var(--line)}
-#topbar .logo-mark{width:36px;height:36px}
-#topbar .wordmark{font-size:19px;white-space:nowrap;margin-right:8px}
 #topbar .pillbtn{min-height:44px;padding:10px 16px}
 #topbar .pillbtn[aria-expanded="true"]{background:#171717;color:var(--yellow);border-color:#171717}
 #cartBtn[aria-expanded="true"]{background:var(--yellow);color:#111;border-color:var(--yellow)}
@@ -492,15 +486,12 @@ main{width:100%}
 .thread-inner,#composer,.hint{max-width:1080px}
 @media(max-width:760px){
  #topbar{padding:8px 12px;gap:6px}
- #topbar .logo-mark{width:32px;height:32px}
- #topbar .wordmark{font-size:16px;margin-right:2px}
  #topbar .pillbtn{min-height:44px;padding:9px 11px;font-size:12.5px}
  .navpanel{position:fixed;top:64px;left:12px;right:12px;width:auto;
   max-height:calc(100dvh - 80px)}
  #profilePanel{width:auto}
 }
 @media(max-width:420px){
- #topbar .wordmark{display:none}
  #cartBtn .cart-label{display:none}
  #topbar .pillbtn{padding:9px 10px}
 }
@@ -508,8 +499,6 @@ main{width:100%}
 <main>
  <div id="topbar">
   <button id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="leftDrawer" aria-label="Open menu"><span class="bars"><i></i><i></i><i></i></span></button>
-  <div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div>
-  <div class="wordmark">Twiggy <em>Genie</em></div>
   <div class="spacer"></div>
   <button class="pillbtn" id="cartBtn" type="button" aria-label="Open cart"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/><path d="M3 3h2l2.4 12.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 7H6"/></svg><span class="cart-label">Cart</span> <span class="cart-badge" id="cartBadge" hidden>0</span></button>
   <div class="navwrap">
