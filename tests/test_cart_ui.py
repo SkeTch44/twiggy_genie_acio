@@ -4,7 +4,7 @@ from backend.app import service
 import pathlib
 def test_cart_ui_and_mcp_sync():
     s=pathlib.Path('genie-web/index.html').read_text()
-    for x in ['id="cartBtn"','id="cartBadge"','id="navCart"','Your cart','Your cart is empty','data-remove','Review and order','refreshCart']:
+    for x in ['id="cartBtn"','id="cartBadge"','id="navCart"','Your cart','There is nothing in the cart','data-remove','Review and order','refreshCart']:
         assert x in s,x
     c=TestClient(app)
     r=c.post('/api/auth/signup',json={'name':'Cart','email':'cart@test.in','password':'password123'})

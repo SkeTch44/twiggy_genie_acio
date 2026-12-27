@@ -19,7 +19,6 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit;transi
 button:active{transform:scale(.97)}
 :focus-visible{outline:3px solid rgba(255,212,0,.65);outline-offset:2px}
 /* ---------- left rail ---------- */
-#rail{width:272px;flex:none;display:flex;flex-direction:column;gap:14px;padding:18px 16px;overflow-y:auto}
 .logo-card{background:var(--white);border:1px solid var(--line);color:#111111;border-radius:22px;padding:18px 18px 16px;box-shadow:var(--shadow-sm)}
 .logo-row{display:flex;align-items:center;gap:10px}
 .logo-mark{width:40px;height:40px;border-radius:50%;background:#fff;border:1px solid var(--line);overflow:hidden;flex:none}
@@ -50,8 +49,7 @@ button:active{transform:scale(.97)}
 /* ---------- main thread ---------- */
 main{flex:1;display:flex;flex-direction:column;min-width:0}
 #topbar{display:flex;align-items:center;gap:10px;padding:13px 16px}
-#topbar .logo-mark,#topbar .wordmark,#mTaste,#mLogout{display:none}
-#connBtn{background:#171717;color:var(--yellow);border-color:#171717}
+#topbar .logo-mark{display:block}#topbar .wordmark{display:block}
 #cartBtn{position:relative;background:var(--yellow);border-color:var(--yellow);color:#111}
 .cart-badge{background:#171717;color:var(--yellow);border-radius:999px;min-width:21px;height:21px;display:inline-grid;place-items:center;font-size:12px;padding:0 6px;font-weight:800}
 .cart-badge[hidden]{display:none}
@@ -66,7 +64,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .conn-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .toolrow{border:1px solid var(--line);border-radius:16px;padding:14px;background:#fff}
 .toolrow b{font-family:ui-monospace,Menlo,monospace;font-size:14px}
-@media(max-width:760px){#topbar .logo-mark,#topbar .wordmark,#mTaste,#mLogout{display:inline-flex}#topbar .wordmark{display:block}.conn-grid{grid-template-columns:1fr}.conn-wrap h2{font-size:30px}}
+@media(max-width:760px){#topbar .logo-mark{display:block}#topbar .wordmark{display:block}.conn-grid{grid-template-columns:1fr}.conn-wrap h2{font-size:30px}}
 #thread{flex:1;overflow-y:auto;padding:34px 44px 26px;scroll-behavior:smooth}
 .thread-inner{max-width:1020px;margin:0 auto}
 #threadTitle{font-weight:600;font-size:15px;color:var(--muted);
@@ -170,11 +168,11 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .hint{max-width:1020px;margin:10px auto 0;text-align:center;color:var(--muted);font-size:12.5px}
 /* ---------- drawer + modals ---------- */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.48);backdrop-filter:blur(3px);z-index:40;
- opacity:0;pointer-events:none;transition:opacity .25s}
-.scrim.open{opacity:1;pointer-events:auto}
+ opacity:0;pointer-events:none;transition:opacity .22s var(--ease)}
+.scrim.open{opacity:1;pointer-events:auto;transition:opacity .3s var(--ease)}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(400px,92vw);background:#FFFFFF;border-left:1px solid var(--line);z-index:50;
- transform:translateX(105%);transition:transform .32s var(--ease);box-shadow:var(--shadow);padding:24px;overflow:auto}
-.drawer.open{transform:none}
+ transform:translateX(105%);transition:transform .22s var(--ease);box-shadow:var(--shadow);padding:24px;overflow:auto}
+.drawer.open{transform:none;transition:transform .3s var(--ease)}
 .drawer h3,.modal-card h3{font-family:Fraunces,Georgia,serif;font-size:26px;margin:0 0 6px}
 .modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:18px;pointer-events:none}
 .modal-card{position:relative;z-index:2;background:#FFFFFF;border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow);
@@ -209,7 +207,6 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .groupbanner{background:#FFF8D6;border:1px solid var(--yellow);color:#171717;border-radius:16px;padding:14px 17px;font-size:14.5px;line-height:1.5}
 @media(max-width:980px){.suggest,.showcase-row{grid-template-columns:repeat(2,1fr)}.foodcard{min-height:330px}}
 @media(max-width:760px){
- #rail{display:none}
  #topbar{display:flex}
  #thread{padding:18px 16px 18px}
  #composerWrap{padding:10px 12px 16px}
@@ -268,7 +265,6 @@ table.compare tr.best td{background:rgba(255,212,0,.22);font-weight:600}
 
 /* ---------- clean pass: whitespace, one hierarchy, less clutter ---------- */
 :root{--shadow:0 12px 32px rgba(0,0,0,.08);--shadow-sm:0 4px 16px rgba(0,0,0,.05)}
-#rail{gap:8px;padding:26px 20px;border-right:1px solid var(--line)}
 .logo-card{border:0;box-shadow:none;padding:4px 6px 14px;border-radius:0}
 .logo-sub{margin:6px 0 16px}
 .rail-card{background:none;border:0;border-radius:0;padding:12px 0;border-top:1px solid var(--line)}
@@ -375,7 +371,7 @@ html{scrollbar-gutter:stable}body{min-width:320px}
 .drawer .empty-state{margin-top:18px;padding:28px 18px}
 .qty{min-width:86px;justify-content:space-between}
 .qty .qty-num{min-width:22px;text-align:center;font-weight:700}
-@media(max-width:1100px){#rail{width:232px;padding:22px 14px}#thread{padding:34px 28px 26px}#composerWrap{padding:12px 28px 20px}}
+@media(max-width:1100px){#thread{padding:34px 28px 26px}#composerWrap{padding:12px 28px 20px}}
 @media(max-width:760px){
  #topbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(10px)}
  #thread{padding:18px 14px 16px}.thread-inner{max-width:100%}
@@ -396,46 +392,170 @@ html{scrollbar-gutter:stable}body{min-width:320px}
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* ---------- full-screen chat + left drawer (Muse pattern) ----------
+   No permanent sidebar, no dropdown: a hamburger in the header opens
+   a drawer that glides in from the left over the chat, scrim behind.
+   Existing v3 tokens only (white, #FFD400, ink, line). One motion
+   language everywhere, transform+opacity only, cubic-bezier(.2,0,0,1):
+   drawer/scrim/cart 300ms in, 220ms out; profile panel 240/180ms;
+   hamburger bars morph to an X in 240ms. Reduced-motion rule above
+   makes all of it instant. */
+main{width:100%}
+#topbar{position:sticky;top:0;z-index:30;gap:8px;padding:10px 20px;
+ background:rgba(255,255,255,.94);backdrop-filter:blur(10px);
+ border-bottom:1px solid var(--line)}
+#topbar .logo-mark{width:36px;height:36px}
+#topbar .wordmark{font-size:19px;white-space:nowrap;margin-right:8px}
+#topbar .pillbtn{min-height:44px;padding:10px 16px}
+#topbar .pillbtn[aria-expanded="true"]{background:#171717;color:var(--yellow);border-color:#171717}
+#cartBtn[aria-expanded="true"]{background:var(--yellow);color:#111;border-color:var(--yellow)}
+.navwrap{position:relative}
+.navpanel{position:absolute;top:calc(100% + 10px);width:min(360px,calc(100vw - 24px));
+ max-height:calc(100dvh - 92px);overflow-y:auto;background:#fff;border:1px solid var(--line);
+ border-radius:20px;box-shadow:var(--shadow);padding:16px;z-index:45;
+ opacity:0;visibility:hidden;transform:translateY(-6px) scale(.98);
+ transition:opacity .18s var(--ease),transform .18s var(--ease),visibility .18s}
+.navpanel.open{opacity:1;visibility:visible;transform:none;
+ transition:opacity .24s var(--ease),transform .24s var(--ease),visibility .24s}
+#profilePanel{right:0;width:min(380px,calc(100vw - 24px));transform-origin:top right}
+.navpanel h4{margin:16px 4px 8px;font-size:11px;font-weight:700;color:var(--muted);
+ text-transform:uppercase;letter-spacing:.09em}
+.navpanel h4:first-of-type{margin-top:4px}
+.navpanel .newbtn{margin-bottom:4px}
+.navpanel .navitem{min-height:44px}
+.navitem .count[hidden]{display:none}
+.navpanel #chatList{max-height:240px;overflow-y:auto}
+.navpanel .recent{min-height:40px}
+.panel-divider{border:0;border-top:1px solid var(--line);margin:14px 0 4px}
+.navpanel .taste-card{margin-top:14px}
+#menuBtn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;
+ border:1.5px solid var(--line);background:#fff}
+#menuBtn:hover{background:#F7F7F7}
+#menuBtn .bars{position:relative;width:18px;height:14px}
+#menuBtn .bars i{position:absolute;left:0;width:18px;height:2px;border-radius:2px;background:#171717;
+ transition:transform .24s var(--ease),opacity .18s var(--ease)}
+#menuBtn .bars i:nth-child(1){top:0}
+#menuBtn .bars i:nth-child(2){top:6px}
+#menuBtn .bars i:nth-child(3){top:12px}
+#menuBtn[aria-expanded="true"]{background:#171717;border-color:#171717}
+#menuBtn[aria-expanded="true"] .bars i{background:var(--yellow)}
+#menuBtn[aria-expanded="true"] .bars i:nth-child(1){transform:translateY(6px) rotate(45deg)}
+#menuBtn[aria-expanded="true"] .bars i:nth-child(2){opacity:0;transform:scaleX(.4)}
+#menuBtn[aria-expanded="true"] .bars i:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
+#drawerScrim{position:fixed;inset:0;background:rgba(0,0,0,.48);backdrop-filter:blur(3px);z-index:55;
+ opacity:0;visibility:hidden;transition:opacity .22s var(--ease),visibility .22s}
+#drawerScrim.open{opacity:1;visibility:visible;transition:opacity .3s var(--ease),visibility .3s}
+#leftDrawer{position:fixed;top:0;left:0;bottom:0;width:min(320px,85vw);z-index:60;background:#fff;
+ border-right:1px solid var(--line);box-shadow:var(--shadow);padding:16px;overflow-y:auto;
+ transform:translateX(-105%);visibility:hidden;
+ transition:transform .22s var(--ease),visibility .22s}
+#leftDrawer.open{transform:none;visibility:visible;
+ transition:transform .3s var(--ease),visibility .3s}
+.drawer-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.drawer-head .logo-mark{width:34px;height:34px}
+.drawer-head .wordmark{font-size:18px;white-space:nowrap}
+#drawerClose{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;
+ transition:background .15s,transform .24s var(--ease)}
+#drawerClose:hover{background:#F0F0F0;transform:rotate(90deg)}
+#leftDrawer h4{margin:16px 4px 8px;font-size:11px;font-weight:700;color:var(--muted);
+ text-transform:uppercase;letter-spacing:.09em}
+#leftDrawer .newbtn{margin-bottom:4px;min-height:48px}
+#leftDrawer .navitem{min-height:44px}
+#leftDrawer #chatList{max-height:280px;overflow-y:auto}
+#leftDrawer .recent{min-height:40px}
+#leftDrawer .locbtn{min-height:44px}
+#leftDrawer .taste-card{margin-top:14px}
+#profileBtn{width:44px;height:44px;border-radius:50%;background:var(--yellow);color:#111;
+ font-weight:700;font-size:16px;display:grid;place-items:center;flex:none;
+ border:1.5px solid var(--yellow)}
+#profileBtn:hover{background:#ffe14d}
+#profileBtn[aria-expanded="true"]{background:#171717;color:var(--yellow);border-color:#171717}
+.profile-head{display:flex;align-items:center;gap:12px;padding:4px 4px 2px}
+.profile-avatar{width:48px;height:48px;border-radius:50%;background:var(--yellow);color:#111;
+ display:grid;place-items:center;font-family:Fraunces,Georgia,serif;font-size:21px;font-weight:700;flex:none}
+.profile-name{font-family:Fraunces,Georgia,serif;font-size:20px;font-weight:700;line-height:1.2;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-head .account-line{padding:2px 0 0}
+.profile-empty{background:#F7F7F7;border-radius:14px;padding:14px 16px;font-size:14px;line-height:1.5}
+.profile-empty b{display:block;font-size:14.5px}
+.profile-empty span{color:var(--muted);font-size:13px}
+.addr-row{padding:10px 4px;border-bottom:1px dashed var(--line);font-size:14px;line-height:1.5}
+.addr-row:last-child{border-bottom:0}
+.addr-row .who{font-weight:600}
+.addr-row .where{color:var(--muted);font-size:13.5px}
+.profile-order{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;
+ padding:11px 8px;border-radius:12px;font-size:14px;min-height:44px}
+.profile-order:hover{background:#F7F7F7}
+.profile-order .nm{font-weight:600;line-height:1.4}
+.profile-order .dt{color:var(--muted);font-size:12.5px;margin-top:2px;line-height:1.45}
+.profile-order .amt{font-weight:700;white-space:nowrap}
+.profile-logout{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;
+ min-height:48px;margin-top:16px;border:1.5px solid var(--line);border-radius:999px;
+ font-weight:600;font-size:14.5px;color:#171717;background:#fff}
+.profile-logout:hover{background:#FFF3F3;border-color:#F3C2C2;color:#8A1F1F}
+.thread-inner,#composer,.hint{max-width:1080px}
+@media(max-width:760px){
+ #topbar{padding:8px 12px;gap:6px}
+ #topbar .logo-mark{width:32px;height:32px}
+ #topbar .wordmark{font-size:16px;margin-right:2px}
+ #topbar .pillbtn{min-height:44px;padding:9px 11px;font-size:12.5px}
+ .navpanel{position:fixed;top:64px;left:12px;right:12px;width:auto;
+  max-height:calc(100dvh - 80px)}
+ #profilePanel{width:auto}
+}
+@media(max-width:420px){
+ #topbar .wordmark{display:none}
+ #cartBtn .cart-label{display:none}
+ #topbar .pillbtn{padding:9px 10px}
+}
 </style></head><body>
-<aside id="rail">
- <div class="logo-card">
-  <div class="logo-row"><div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div><div class="wordmark">Twiggy <em>Genie</em></div></div>
-  <div class="logo-sub">Order food by just saying it</div>
-  <button class="newbtn" id="newOrderBtn" type="button">+&nbsp; New order</button>
- </div>
- <nav class="rail-card">
-  <button class="navitem" id="navOrders" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>My orders</button>
-  <button class="navitem" id="navCart" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/><path d="M3 3h2l2.4 12.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 7H6"/></svg>Cart<span class="count" id="navCartBadge" hidden>0</span></button>
-  <button class="navitem" id="navGroup" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19M16 5.4a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.6.7 2.5 2 2.8 4.1"/></svg>Group order</button>
-  <button class="navitem" id="navTaste" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>My taste</button>
- </nav>
- <div class="rail-card">
-  <h4>Chats</h4>
-  <div id="chatList"></div>
- </div>
- <div class="rail-card">
-  <div class="account-line" id="accountLine"></div>
-  <button class="logoutbtn" id="logoutBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</button>
- </div>
- <div class="rail-card">
-  <button class="locbtn" id="locBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>Use my location</button>
-  <div class="locstatus" id="locStatus">Distance and time use your city centre until you share location.</div>
- </div>
- <div class="taste-card">
-  <h4>My taste</h4>
-  <p id="tasteLine">No restrictions<br>Delhi</p>
-  <button id="tasteEdit" type="button">Optional taste</button>
- </div>
-</aside>
 <main>
  <div id="topbar">
-  <div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div><div class="wordmark">Twiggy <em>Genie</em></div><div class="spacer"></div>
-  <button class="pillbtn" id="mTaste" type="button">My taste</button>
-  
-  <button class="pillbtn" id="mLogout" type="button">Log out</button>
-  <button class="pillbtn" id="cartBtn" type="button" aria-label="Open cart">🛒 Cart <span class="cart-badge" id="cartBadge" hidden>0</span></button>
-  <button class="pillbtn" id="connBtn" type="button">Connection</button>
+  <button id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="leftDrawer" aria-label="Open menu"><span class="bars"><i></i><i></i><i></i></span></button>
+  <div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div>
+  <div class="wordmark">Twiggy <em>Genie</em></div>
+  <div class="spacer"></div>
+  <button class="pillbtn" id="cartBtn" type="button" aria-label="Open cart"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/><path d="M3 3h2l2.4 12.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 7H6"/></svg><span class="cart-label">Cart</span> <span class="cart-badge" id="cartBadge" hidden>0</span></button>
+  <div class="navwrap">
+   <button id="profileBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="profilePanel" aria-label="Your profile"><span id="profileInitial">G</span></button>
+   <div class="navpanel" id="profilePanel" role="menu" aria-label="Your profile">
+    <div class="profile-head">
+     <div class="profile-avatar" id="profileAvatar">G</div>
+     <div style="min-width:0">
+      <div class="profile-name" id="profileName">Your profile</div>
+      <div class="account-line" id="accountLine"></div>
+     </div>
+    </div>
+    <h4>Saved address</h4>
+    <div id="profileAddresses"></div>
+    <h4>Orders till now</h4>
+    <div id="profileOrders"></div>
+    <button class="profile-logout" id="logoutBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</button>
+   </div>
+  </div>
  </div>
+ <div id="drawerScrim"></div>
+ <aside id="leftDrawer" aria-label="Chats and more" aria-hidden="true">
+  <div class="drawer-head"><div class="logo-mark"><img src="logo-128.webp" alt="Twiggy Genie logo"></div><div class="wordmark">Twiggy <em>Genie</em></div><div class="spacer"></div><button id="drawerClose" type="button" aria-label="Close menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <button class="newbtn" id="newOrderBtn" type="button">+&nbsp; New chat</button>
+    <h4>Chats</h4>
+    <div id="chatList"></div>
+    <hr class="panel-divider">
+    <button class="navitem" id="navOrders" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>My orders</button>
+    <button class="navitem" id="navCart" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/><path d="M3 3h2l2.4 12.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 7H6"/></svg>Cart<span class="count" id="navCartBadge" hidden>0</span></button>
+    <button class="navitem" id="navGroup" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19M16 5.4a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.6.7 2.5 2 2.8 4.1"/></svg>Group order</button>
+    <button class="navitem" id="navTaste" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>My taste</button>
+    <button class="navitem" id="connBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><path d="M8 12h8"/></svg>Connection</button>
+    <hr class="panel-divider">
+    <button class="locbtn" id="locBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>Use my location</button>
+    <div class="locstatus" id="locStatus">Distance and time use your city centre until you share location.</div>
+    <div class="taste-card">
+     <h4 style="margin:0 0 5px">My taste</h4>
+     <p id="tasteLine">No restrictions<br>Delhi</p>
+     <button id="tasteEdit" type="button">Optional taste</button>
+    </div>
+ </aside>
  <div id="thread"><div class="thread-inner">
   <h1 id="threadTitle">New chat</h1>
   <section id="idle">
@@ -593,7 +713,12 @@ function refreshHeader(){
   :esc(diet)+(a.length?' · no '+esc(a.join(', ')):'')+'<br>'+budget+' · '+esc(state.profile.city);
  const cartCount=(state.cart?.items||[]).reduce((n,i)=>n+(i.qty||0),0)||state.plateItems.reduce((n,i)=>n+(i.qty||1),0);
  for(const id of ['#cartBadge','#navCartBadge']){const b=$(id);if(b){b.textContent=cartCount;b.hidden=!cartCount;}}
- const al=$('#accountLine');if(al)al.textContent=state.name?('Signed in as '+state.name):(state.email?'Signed in as '+state.email:'');
+ const al=$('#accountLine');if(al)al.textContent=state.email||'';
+ const displayName=state.name||(state.email?state.email.split('@')[0]:'Your profile');
+ const pn=$('#profileName');if(pn)pn.textContent=displayName;
+ const initial=(displayName.trim()[0]||'G').toUpperCase();
+ const pi=$('#profileInitial');if(pi)pi.textContent=initial;
+ const pa=$('#profileAvatar');if(pa)pa.textContent=initial;
 }
 /* ---------- current location: distance + ETA origin ---------- */
 function locParams(){return state.location?{lat:String(state.location.lat),lng:String(state.location.lng)}:{};}
@@ -734,7 +859,7 @@ function renderChats(){
     <button class="recent" type="button" data-chat="${esc(c.id)}">${esc(chatLabel(c))}</button>
     <button class="chatdel" type="button" data-delchat="${esc(c.id)}" aria-label="Delete chat" title="Delete chat">×</button>
    </div>`).join(''):'<div class="locstatus">No chats yet.</div>';
- box.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>loadChat(b.dataset.chat));
+ box.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>{closePanels();loadChat(b.dataset.chat);});
  box.querySelectorAll('[data-delchat]').forEach(b=>b.onclick=()=>deleteChat(b.dataset.delchat));
 }
 async function loadChats(){
@@ -1839,7 +1964,7 @@ async function renderDrawer(){
    +`<div class="totalrow"><span>Total</span><span class="amt">${money(cart.total)}</span></div>
      <div class="budgetline">~${cart.total_calories_kcal} kcal · ${state.profile.budget>=1000000?'No budget limit set':(cart.total<=state.profile.budget?'Inside':'Over')+' your '+money(state.profile.budget)+' budget'}</div>
      <button class="bigbtn" id="reviewBtn">Review and order</button>`
-   :emptyState('Your cart is empty','Tell Genie what you are craving, or add from Claude — it will show up here.','○')}`;
+   :emptyState('There is nothing in the cart','Tell Genie what you are craving, or add from Claude — it will show up here.','○')}`;
  d.querySelector('[data-close]').onclick=closeOverlays;
  d.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
   await api(`/api/cart/add?dish_id=${encodeURIComponent(b.dataset.remove)}&operation=remove`,{method:'POST'});
@@ -1968,7 +2093,7 @@ function mcpCommands(token){
 }
 function openConnection(){mcpCommands($('#mcpToken')?.value||'');$('#connectionPage').classList.add('open');
  api('/api/mcp-token').then(o=>{$('#mcpState').textContent=o.exists?'A token is active for your account. Creating again replaces it.':'No token yet for your account.';}).catch(()=>{});}
-$('#connBtn').onclick=openConnection;
+$('#connBtn').onclick=()=>{closePanels();openConnection();};
 $('#connBack').onclick=()=>$('#connectionPage').classList.remove('open');
 $('#mcpGen').onclick=async()=>{try{const out=await api('/api/mcp-token',{method:'POST'});
   $('#mcpOut').style.display='block';$('#mcpToken').value=out.token;mcpCommands(out.token);
@@ -1977,17 +2102,75 @@ $('#mcpGen').onclick=async()=>{try{const out=await api('/api/mcp-token',{method:
 $('#mcpCopy').onclick=()=>navigator.clipboard.writeText($('#mcpToken').value).then(()=>toast('Token copied.'));
 $('#mcpRevoke').onclick=async()=>{try{await api('/api/mcp-token',{method:'DELETE'});$('#mcpOut').style.display='none';$('#mcpToken').value='';mcpCommands('');$('#mcpState').textContent='No token yet for your account.';toast('MCP token revoked.');}catch(e){toast(cleanReply(e.message));}};
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(()=>toast('Copied.')));
+
+/* ---------- left drawer + profile panel ---------- */
+function closeLeftDrawer(){
+ $('#leftDrawer').classList.remove('open');$('#drawerScrim').classList.remove('open');
+ $('#leftDrawer').setAttribute('aria-hidden','true');
+ $('#menuBtn').setAttribute('aria-expanded','false');
+ $('#menuBtn').setAttribute('aria-label','Open menu');}
+function openLeftDrawer(){
+ closePanels();closeLeftDrawer();
+ $('#leftDrawer').classList.add('open');$('#drawerScrim').classList.add('open');
+ $('#leftDrawer').setAttribute('aria-hidden','false');
+ $('#menuBtn').setAttribute('aria-expanded','true');
+ $('#menuBtn').setAttribute('aria-label','Close menu');
+ $('#drawerClose').focus();}
+function closePanels(){
+ document.querySelectorAll('.navpanel.open').forEach(p=>p.classList.remove('open'));
+ $('#profileBtn')?.setAttribute('aria-expanded','false');
+ closeLeftDrawer();}
+function togglePanel(panelId,btnId){
+ const panel=$(panelId),btn=$(btnId),wasOpen=panel.classList.contains('open');
+ closePanels();
+ if(!wasOpen){panel.classList.add('open');btn.setAttribute('aria-expanded','true');}
+ return !wasOpen;}
+document.addEventListener('click',e=>{
+ if(!e.target.closest('.navwrap')&&!e.target.closest('#leftDrawer')
+   &&!e.target.closest('#menuBtn'))closePanels();});
+async function renderProfile(){
+ const addrBox=$('#profileAddresses'),orderBox=$('#profileOrders');
+ addrBox.innerHTML=skeletonRows(1);orderBox.innerHTML=skeletonRows(2);
+ const [addrOut,orderOut]=await Promise.all([
+  api('/api/addresses').catch(()=>null),
+  api('/api/orders').catch(()=>null)]);
+ const addresses=addrOut?.addresses||[];
+ addrBox.innerHTML=addresses.length?addresses.map(a=>
+  `<div class="addr-row"><div class="who">${a.recipient_type==='other'?'For someone else':'For me'} · ${esc(a.recipient_name)}</div>
+   <div class="where">${esc(a.address_line)}${a.landmark?', near '+esc(a.landmark):''}, ${esc(a.city)}${a.pincode?' '+esc(a.pincode):''}<br>${esc(a.phone)}</div></div>`).join('')
+  :`<div class="profile-empty"><b>No saved address yet</b><span>When you add an address while ordering, it will save here.</span></div>`;
+ const orders=orderOut?.orders||[];
+ const label={placed:'Order placed',preparing:'Being made',out_for_delivery:'On the way',delivered:'✓ Completed',cancelled:'Cancelled'};
+ orderBox.innerHTML=orders.length?orders.slice(0,8).map((o,i)=>
+  `<button class="profile-order" type="button" data-profile-order="${i}">
+    <span><span class="nm">${o.items.map(x=>x.qty+' × '+esc(x.name)).join(', ')}</span>
+    <span class="dt" style="display:block">${esc(o.restaurant_name||'')} · ${new Date(o.placed_at*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · <b>${label[o.status]||esc(o.status)}</b></span></span>
+    <span class="amt">${money(o.total)}</span></button>`).join('')
+  :`<div class="profile-empty"><b>No orders yet</b><span>Tell Genie what you are craving and your first order will show up here.</span></div>`;
+ orderBox.querySelectorAll('[data-profile-order]').forEach(b=>b.onclick=()=>{
+  const o=orders[+b.dataset.profileOrder];closePanels();
+  showTracking(o.order_id,o.total,null,o.items,o.delivery_address,o);});
+}
+$('#menuBtn').onclick=()=>{
+ if($('#leftDrawer').classList.contains('open'))closeLeftDrawer();else openLeftDrawer();};
+$('#drawerClose').onclick=()=>{closeLeftDrawer();$('#menuBtn').focus();};
+$('#drawerScrim').onclick=()=>{closeLeftDrawer();$('#menuBtn').focus();};
+$('#profileBtn').onclick=()=>{if(togglePanel('#profilePanel','#profileBtn'))renderProfile();};
 /* ---------- wire up ---------- */
 $('#composer').onsubmit=e=>{e.preventDefault();const v=$('#input').value;$('#input').value='';$('#input').style.height='auto';handleUserText(v);};
 $('#input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#composer').requestSubmit();}});
 $('#input').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(120,e.target.scrollHeight)+'px';});
-$('#locBtn').onclick=()=>requestLocation();
-$('#navOrders').onclick=()=>openDrawer('orders');$('#navGroup').onclick=()=>openDrawer('group');
-$('#navTaste').onclick=openPrefs;$('#tasteEdit').onclick=openPrefs;
-$('#mTaste').onclick=openPrefs;$('#cartBtn').onclick=()=>openDrawer('plate');$('#navCart').onclick=()=>openDrawer('plate');
-$('#newOrderBtn').textContent='+  New chat';$('#newOrderBtn').onclick=newChat;
+$('#locBtn').onclick=()=>{closePanels();requestLocation();};
+$('#navOrders').onclick=()=>{closePanels();openDrawer('orders');};$('#navGroup').onclick=()=>{closePanels();openDrawer('group');};
+$('#navTaste').onclick=()=>{closePanels();openPrefs();};$('#tasteEdit').onclick=()=>{closePanels();openPrefs();};
+$('#cartBtn').onclick=()=>{closePanels();openDrawer('plate');};$('#navCart').onclick=()=>{closePanels();openDrawer('plate');};
+$('#newOrderBtn').textContent='+  New chat';$('#newOrderBtn').onclick=()=>{closePanels();newChat();};
 $('#scrim').onclick=closeOverlays;
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOverlays();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){
+ const drawerOpen=$('#leftDrawer').classList.contains('open');
+ const profileOpen=$('#profilePanel').classList.contains('open');
+ closePanels();closeOverlays();
+ if(drawerOpen)$('#menuBtn').focus();else if(profileOpen)$('#profileBtn').focus();}});
 window.addEventListener('focus',()=>{if(state.token)refreshCart().then(()=>adoptCartAsPlate(state.cart)).catch(()=>{});});
 /* Voice: record -> Whisper transcript into the chat box for review.
    Never auto-send, never auto-order. Web Speech is fallback only. */
@@ -2081,7 +2264,7 @@ async function logout(){
  $('#threadTitle').textContent='New chat';
  setAuthMode('login');$('#authPass').value='';$('#authGate').hidden=false;refreshHeader();refreshLocationStatus();
  toast('Logged out. See you soon.');}
-$('#logoutBtn').onclick=logout;$('#mLogout').onclick=logout;
+$('#logoutBtn').onclick=()=>{closePanels();logout();};
 (async()=>{
  if(innerWidth<640)$('#input').placeholder='Ask Genie anything…';
  renderChats();refreshHeader();refreshLocationStatus();setAuthMode('login');

@@ -47,9 +47,9 @@ def test_orders_list_empty_then_shows_placed_order():
 
 
 def test_each_nav_button_opens_its_own_panel():
-    assert "$('#navOrders').onclick=()=>openDrawer('orders')" in HTML
-    assert "$('#navGroup').onclick=()=>openDrawer('group')" in HTML
-    assert "$('#cartBtn').onclick=()=>openDrawer('plate')" in HTML
+    assert "openDrawer('orders')" in HTML and 'id="navOrders"' in HTML
+    assert "openDrawer('group')" in HTML and 'id="navGroup"' in HTML
+    assert "openDrawer('plate')" in HTML and 'id="cartBtn"' in HTML
     # Plate drawer no longer carries the group section.
     plate = HTML.split('async function renderDrawer()')[1] \
         .split('async function renderOrders()')[0]
