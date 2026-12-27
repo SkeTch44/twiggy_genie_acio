@@ -1450,6 +1450,22 @@ class GenieRuntime:
                      'What would she like? Tell me a dish or craving, '
                      'plus her diet, allergy or budget if any.'),
                     extra={'friend_order': {'city': city}})
+            if route0['kind'] == 'order_in_city':
+                # "i want to irder in delhi": city/order intent only.
+                # Use the city for this chat (saved taste untouched),
+                # ask what to eat — never address/phone capture.
+                city = route0['city']
+                session['chat_city'] = city
+                session.pop('pending_friend_order', None)
+                return deterministic(
+                    (f'Theek hai, {city} me order karte hain. Kya '
+                     'khana hai? Dish ya craving bataiye, budget '
+                     'bhi agar hai to.'
+                     if mirror else
+                     f'Okay, ordering in {city}. What would you '
+                     'like to eat? Tell me a dish or craving, plus '
+                     'a budget if you have one.'),
+                    extra={'order_in_city': {'city': city}})
             # Address in chat + human-in-the-loop review. The user types
             # the address naturally; extraction (deterministic, LLM only
             # for missing fields) saves it, then the user must confirm

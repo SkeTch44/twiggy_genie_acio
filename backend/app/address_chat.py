@@ -66,9 +66,10 @@ _LIVE_PREFIX = re.compile(
     r'(?:live|living|stay|staying|reside|rehta|rehti)\s+'
     r'(?:in|at|mein|me)?\s*(?:the\s+)?', re.I)
 _ORDER_CLAUSE = re.compile(
-    r'\b(?:i\s+want\s+you\s+to\s+order|i\s+want\s+to\s+(?:order|eat)|'
+    r'\b(?:i\s+want\s+you\s+to\s+(?:order|irder|oreder|ordr)|'
+    r'i\s+want\s+to\s+(?:order|irder|oreder|ordr|oder|eat)|'
     r'i\s+want\s+something|please\s+order|pls\s+order|order\s+me|'
-    r'order\s+(?:karo|kar\s+do|karna\s+hai)|'
+    r'(?:order|irder|oreder|ordr)\s+(?:karo|kar\s+do|karna\s+hai)|'
     r'something\s+like\b.*?\bunder\s*\d+|mujhe\b.*?\bchahiye)\b.*$',
     re.I)
 _BUDGET = re.compile(r'\bunder\s*(?:₹|rs\.?)?\s*\d+\b', re.I)
@@ -82,6 +83,15 @@ _TRIGGER_SEGMENT = re.compile(
 
 
 # Place words in a typed address, typos included ("sarita viahr").
+# Locality words are address signal; a bare city name is not — "i want
+# to irder in delhi" is order intent in a city, not a street address.
+_LOCALITY = re.compile(
+    r'\b(village|gaon|vihar|viahr|vihra|viha|nagar|sector|road|street|gali|'
+    r'mohalla|colony|block|phase|extension|enclave|market|chowk|'
+    r'layout|bagh|place|marg|kunj|puri|ganj|abad|town|'
+    r'apartment|apartments|residency|tower|heights|mall|metro|'
+    r'station|hospital|school|college|temple|mandir|masjid|park)\b',
+    re.I)
 _PLACE = re.compile(
     r'\b(village|gaon|vihar|viahr|vihra|viha|nagar|sector|road|street|gali|'
     r'mohalla|colony|block|phase|extension|enclave|market|chowk|'
@@ -89,7 +99,37 @@ _PLACE = re.compile(
     r'pune|kolkata|noida|gurgaon|gurugram)\b', re.I)
 _FOOD = re.compile(
     r'\b(sweet|dessert|meetha|mithai|methai|paneer|birya+nni|biriyani|dosha|dosa|pizza|'
-    r'tasty|protein|jain|khana|eat|order|restaurant|resturant)\b', re.I)
+    r'tasty|protein|jain|khana|eat|order|irder|oreder|ordr|oder|'
+    r'restaurant|resturant)\b', re.I)
+# Order intent, typos included: "i want to irder in delhi",
+# "delhi me order karna hai". Never address capture on its own.
+_ORDER_INTENT = re.compile(
+    r'\b(?:want|wanna|wish|like)\s+to\s+'
+    r'(?:order|irder|oreder|ordr|oder|eat|khana)\b|'
+    r'\b(?:order|irder|oreder|ordr|oder)\s+'
+    r'(?:karna|karo|kar\s+do|karna\s+hai|chahiye)\b|'
+    r'\b(?:mujhe|muje)\b[^,;]*\b(?:order|irder|oreder|ordr|oder|'
+    r'khana)\b[^,;]*\b(?:chahiye|karna|hai)\b', re.I)
+_INTENT_SENTENCE = re.compile(
+    r'\b(?:i\s+want|i\s+wanna|want\s+to|mujhe|muje)\b|'
+    r'\b(?:order|irder|oreder|ordr|oder)\s+'
+    r'(?:karna|karo|kar\s+do|chahiye)\b|'
+    r'\b(?:karna\s+hai|chahiye)\s*$', re.I)
+
+
+def is_intent_sentence(text=''):
+    """A verb phrase ("i want to irder in") is not a street address."""
+    return bool(_INTENT_SENTENCE.search(text or ''))
+
+
+def address_like(line=''):
+    """Address signal: house/flat number, pincode, locality word, or
+    comma-structured locality. Intent sentences never qualify."""
+    text = (line or '').strip()
+    if len(text) < 8 or is_intent_sentence(text):
+        return False
+    return bool(re.search(r'\d', text) or _LOCALITY.search(text)
+                or (',' in text and len(text.split()) >= 3))
 
 
 def is_address_message(message=''):
@@ -110,6 +150,12 @@ def is_address_message(message=''):
         return False
     if _CONFIRM.search(text) or _EDIT.search(text):
         return True
+    if _ORDER_INTENT.search(text) and not (
+            _INTENT.search(text) or _PINCODE.search(text)
+            or re.search(r'\b\d{1,4}\s*/\s*\d{1,4}\b', text)):
+        # "i want to irder in delhi" / "delhi me order karna hai":
+        # order intent in a city — ask what to eat, never a phone.
+        return False
     if _INTENT.search(text):
         return True
     # House number + locality is always an address:
@@ -125,9 +171,10 @@ def is_address_message(message=''):
     if _PINCODE.search(text) and len(text.split()) >= 3 \
             and not _FOOD.search(text):
         return True
-    # Place + city without pincode, e.g. "aali village sarita vihar
-    # new delhi": address-shaped unless it also talks about food.
-    if _PLACE.search(text) and len(text.split()) >= 4 \
+    # Locality + city without pincode, e.g. "aali village sarita vihar
+    # new delhi": address-shaped unless it also talks about food. A
+    # bare city name alone is not locality signal.
+    if _LOCALITY.search(text) and len(text.split()) >= 4 \
             and not _FOOD.search(text) \
             and not re.search(r'\b(where|kahan|kaha|kha|what|which|'
                               r'available|milega|milegi)\b', text, re.I):
@@ -369,7 +416,11 @@ def _finish(fields):
         missing.append('recipient_name')
     if not re.fullmatch(r'\+?\d{10,15}', fields.get('phone') or ''):
         missing.append('phone')
-    if len((fields.get('address_line') or '').strip()) < 8:
+    if not address_like(fields.get('address_line') or ''):
+        # No house number/locality/pincode signal, or the line is the
+        # user's intent sentence: still missing a real address, so a
+        # phone number can never complete a garbage draft into the
+        # "Address sahi hai" review gate.
         missing.append('address_line')
     if not (fields.get('city') or '').strip():
         missing.append('city')

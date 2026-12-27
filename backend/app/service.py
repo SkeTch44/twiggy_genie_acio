@@ -577,6 +577,37 @@ def city_command(message=''):
     return canonical_city(match.group(1)) if match else None
 
 
+def order_in_city(message=''):
+    """Order intent naming only a city, typos included: "i want to
+    irder in delhi", "order in Pune", "delhi me order karna hai",
+    "mujhe Mumbai me khana order karna hai". Returns the canonical
+    city. This is city/order intent — never address capture, never
+    a phone ask. A dish in the message keeps its food route."""
+    text = ' '.join(re.sub(r'[^a-z ]+', ' ',
+                           (message or '').casefold()).split())
+    order = r'(?:order|irder|oreder|ordr|oder|ordar)'
+    cities = _CITY_PATTERN
+    match = (
+        re.fullmatch(
+            rf'(?:please |bhai )?(?:i )?(?:want|wanna|wish|would like) '
+            rf'to {order}(?: food| khana)? (?:in|at) ({cities})'
+            rf'(?: city)?(?: please)?', text)
+        or re.fullmatch(
+            rf'(?:please )?(?:i am |i m |im )?{order}ing '
+            rf'(?:food |khana )?(?:in|at) ({cities})(?: city)?', text)
+        or re.fullmatch(
+            rf'(?:please )?{order}(?: food| khana)? (?:in|at) '
+            rf'({cities})(?: city)?', text)
+        or re.fullmatch(
+            rf'(?:mujhe |muje |main |mai |me )?({cities}) '
+            rf'(?:me|mein) (?:khana |food )?{order} '
+            rf'(?:karna hai|karna|karo|kar do|chahiye)', text)
+        or re.fullmatch(
+            rf'(?:mujhe |muje )(?:khana |food )?{order} karna hai '
+            rf'({cities}) (?:me|mein)', text))
+    return canonical_city(match.group(1)) if match else None
+
+
 def location_followup(message=''):
     """Where are the last cards: "ye kha h", "me resturant kha h",
     "restaurant kahan hai", "where is this restaurant". Context
@@ -797,6 +828,11 @@ def classify_intent(message, *, has_last_ask=False):
         return {'intent': 'correction', 'kind': 'city_correction',
                 'evidence': 'user correcting a city Genie got wrong',
                 **correction}
+    ordering_city = order_in_city(message)
+    if ordering_city:
+        return {'intent': 'order', 'kind': 'order_in_city',
+                'evidence': 'order intent naming only a city',
+                'city': ordering_city}
     negative = negative_query(message)
     if negative and negative['kind'] == 'allergen':
         # Allergen exclusion is a restriction modifier ("no dairy"
@@ -1362,7 +1398,10 @@ class Store:
             return {'error': 'invalid_address', 'message': 'Add the name of the person receiving it.'}
         if not re.fullmatch(r'\+?\d{10,15}', phone):
             return {'error': 'invalid_address', 'message': 'Add a valid phone number for delivery updates.'}
-        if not (8 <= len(line) <= 500):
+        if not (8 <= len(line) <= 500) \
+                or address_chat.is_intent_sentence(line):
+            # Confirm gate guard: an intent sentence ("i want to
+            # irder in") is never a savable street address.
             return {'error': 'invalid_address', 'message': 'Add the full delivery address.'}
         if len(landmark) > 200 or not (1 <= len(city) <= 80):
             return {'error': 'invalid_address', 'message': 'Check the landmark and city.'}
