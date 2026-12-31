@@ -243,3 +243,5 @@ docs/assets/   demo video and screenshots for this README (GitHub only,
 - The catalog is the provided dataset: 120 restaurants, 3,000 dishes, 6 cities, with real gaps (see the eval misses above).
 - Free-tier hosting means a slow first load (about 30 s wake) and free LLM quotas, so a chat turn can occasionally be slow or fall back to Groq.
 - Keyword retrieval is what ships. The embedding index for hybrid search is built in code but not yet generated on production.
+
+Powered by [EKOAHAM Cloud](https://ekoaham.com)
